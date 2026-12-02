@@ -96,6 +96,7 @@ button:focus-visible,tr:focus-visible,.row:focus-visible{outline:3px solid var(-
   <div class="acts">
    <button class="btn" type="button" id="reset">Restablecer</button>
    <label class="btn" for="sarif" style="cursor:pointer">Subir SARIF…</label>
+   <button class="btn" type="button" id="hook">Alertas recibidas por webhook</button>
    <input type="file" id="sarif" accept=".sarif,.json" style="position:absolute;opacity:0;width:1px;height:1px">
    <span class="status" id="status" aria-live="polite">Línea base cargada.</span>
   </div>
@@ -298,6 +299,7 @@ if (LIVE) {
   };
   $('opts').addEventListener('change', () => call('api/simulate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({escenarios: sel()})}));
   $('reset').addEventListener('click', () => { document.querySelectorAll('#opts input').forEach(i => i.checked = false); render(BASE); $('status').textContent = 'Línea base cargada.'; });
+  $('hook').addEventListener('click', () => call('api/webhook/results', {method: 'GET'}));
   $('sarif').addEventListener('change', e => {
     const file = e.target.files[0]; if (!file) return;
     const fd = new FormData(); fd.append('file', file);

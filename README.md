@@ -11,23 +11,24 @@ pip install -r requirements.txt
 uvicorn app.main:app --port 8000   # app en vivo con simulador: http://localhost:8000
 python -m triage run               # procesa data/ → out/results.json, out/reporte.md, out/audit.jsonl
 python -m triage demo              # genera out/demo.html estático con los resultados embebidos
-python -m pytest -q tests          # 6 pruebas del flujo
+pip install -r requirements-dev.txt && python -m pytest -q tests   # 12 pruebas
 ```
 
-Desplegar en Azure Container Apps: `./deploy/deploy.sh <tu-ip>` (ver `CLAUDE.md`). Guion de la reunión: `DEMO.md`.
+Desplegar en Azure (Bicep, Managed Identity, sin claves): `./deploy/deploy.sh <tu-ip>`. Alcance, costo y brechas
+frente al LLD: [`docs/mvp-azure.md`](docs/mvp-azure.md). Guion de la reunión: `DEMO.md`.
 
 ## Flujo implementado
 
 | Paso | Módulo | Qué hace en el MVP |
 |---|---|---|
-| Ingesta | `triage/ingest.py` | SARIF (CodeQL, MDASH u otro), Dependabot y secret scanning |
+| Ingesta | `triage/ingest.py`, `triage/webhook.py` | SARIF (CodeQL, MDASH u otro), Dependabot y secret scanning; webhooks GHAS firmados con HMAC |
 | Normalizar | `triage/pipeline.py` | Elimina duplicados entre buscadores y agrupa la misma causa raíz en varios repos de una app |
 | Enriquecer | `triage/pipeline.py` | repo → app (`app-id`) → perfil de riesgo, rutas de exposición, KEV, EPSS |
 | ¿Piso? | `triage/pipeline.py` | KEV + internet, secreto válido → P1 directo, sin LLM ni debate |
 | Mapear | `triage/pipeline.py` | CWE → amenaza del threat model → controles candidatos en las rutas del hallazgo |
 | Debatir | `triage/debate.py` | Defensor (evidencia del KB) vs. atacante (catálogo de bypass) → juez decide elegibilidad |
 | Motor de reglas | `triage/pipeline.py` | Puntaje por política versionada, crédito con tope, P1–P4 + SLA |
-| Salidas | `triage/outputs.py` | Backlog por app, índice de riesgo, acciones de mayor palanca, auditoría, modo sombra |
+| Salidas | `triage/outputs.py`, `triage/audit.py`, `triage/workitem.py` | Backlog por app, índice de riesgo, acciones de mayor palanca, modo sombra, auditoría encadenada por hash (Blob WORM), vista previa del work item de ADO |
 
 ## Datos (`data/`)
 
@@ -40,7 +41,7 @@ Desplegar en Azure Container Apps: `./deploy/deploy.sh <tu-ip>` (ver `CLAUDE.md`
 
 Para probar con alertas reales en el banco: exportar SARIF de code scanning y las alertas de Dependabot y
 secret scanning por la API de GitHub (GitHub App de solo lectura) al mismo formato de `data/findings/`, y
-cargar el KB real en el repo privado. Nada sale de `out/`: el MVP no escribe en GHAS ni en Azure DevOps.
+cargar el KB real en el repo privado. El MVP no escribe en GHAS ni en Azure DevOps (el work item es solo vista previa).
 
 ## Modo LLM (opcional, no probado)
 
@@ -54,4 +55,4 @@ residencia de datos.
 
 - El mapeo y el debate usan reglas sobre el KB: reproducibles y auditables, pero no generalizan a CWE sin mapeo.
 - La evidencia de controles está cargada a mano; los colectores automáticos quedan para la siguiente fase.
-- Sin webhooks, colas ni re-priorización por eventos: corre por lotes.
+- Webhook sin APIM ni Service Bus: el descarte de reenvíos y el feed viven en memoria. Sin re-priorización por eventos de contexto.

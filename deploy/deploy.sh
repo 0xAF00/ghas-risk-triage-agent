@@ -1,32 +1,80 @@
 #!/usr/bin/env bash
-# Despliega el MVP en Azure Container Apps (crea RG, ACR, entorno y app con build remoto en ACR).
-# Uso: ./deploy/deploy.sh [mi-ip-publica]     (con IP: solo esa IP puede abrir la demo)
+# Despliega el MVP con Bicep (infra/main.bicep): Managed Identity, ACR sin admin, Key Vault,
+# auditoría WORM y Container App con webhook de GHAS firmado.
+#
+# Uso: ./deploy/deploy.sh <mi-ip-publica>
+# Variables opcionales: SUBSCRIPTION, RG, LOCATION, PREFIX, MIN_REPLICAS
 set -euo pipefail
 RG="${RG:-rg-appsec-ghas-triage-mvp}"
 LOCATION="${LOCATION:-eastus2}"
-APP="${APP:-ghas-triage-mvp}"
-ENV_NAME="${ENV_NAME:-cae-appsec-mvp}"
+PREFIX="${PREFIX:-ghastri}"
+MIN_REPLICAS="${MIN_REPLICAS:-1}"
 MY_IP="${1:-}"
+SECRET_FILE="deploy/.webhook-secret"
 
 cd "$(dirname "$0")/.."
-az account show --query "{suscripcion:name, id:id, tenant:tenantId}" -o table
-az extension add --name containerapp --upgrade --only-show-errors
-az provider register --namespace Microsoft.App --wait
-az provider register --namespace Microsoft.OperationalInsights --wait
+[[ -n "${SUBSCRIPTION:-}" ]] && az account set --subscription "$SUBSCRIPTION"
+az account show --query "{suscripcion:name, id:id, tenant:tenantId, usuario:user.name}" -o table
+read -r -p "¿Desplegar en esta suscripción, grupo $RG, región $LOCATION? [s/N] " ok
+[[ "$ok" == "s" || "$ok" == "S" ]] || { echo "Cancelado."; exit 1; }
+[[ -z "$MY_IP" ]] && echo "AVISO: sin IP, la demo queda abierta a internet (solo protegida por el webhook HMAC)."
 
-az group create -n "$RG" -l "$LOCATION" --tags proyecto=ghas-triage-mvp datos=ficticios >/dev/null
-az containerapp up \
-  --name "$APP" --resource-group "$RG" --location "$LOCATION" --environment "$ENV_NAME" \
-  --source . --ingress external --target-port 8000
+for ns in Microsoft.App Microsoft.ContainerRegistry Microsoft.KeyVault Microsoft.Storage \
+          Microsoft.OperationalInsights Microsoft.ManagedIdentity Microsoft.Insights; do
+  az provider register --namespace "$ns" --wait --only-show-errors
+done
 
-az containerapp update -n "$APP" -g "$RG" --min-replicas 1 --max-replicas 1 >/dev/null
-
-if [[ -n "$MY_IP" ]]; then
-  az containerapp ingress access-restriction set -n "$APP" -g "$RG" \
-    --rule-name solo-mi-ip --ip-address "${MY_IP}/32" --action Allow >/dev/null
-  echo "Ingreso restringido a ${MY_IP}/32"
+# Secreto HMAC del webhook: se genera una vez y se guarda local (gitignored, 600) para no rotarlo en cada despliegue.
+if [[ ! -s "$SECRET_FILE" ]]; then
+  (umask 077; python3 -c "import secrets;print(secrets.token_hex(32))" > "$SECRET_FILE")
 fi
+WEBHOOK_SECRET="$(cat "$SECRET_FILE")"
 
-FQDN=$(az containerapp show -n "$APP" -g "$RG" --query properties.configuration.ingress.fqdn -o tsv)
-echo "Demo: https://${FQDN}"
-echo "Salud: https://${FQDN}/healthz"
+# Rangos IPv4 desde los que GitHub envía webhooks (para la restricción de ingreso).
+HOOKS=$(curl -fsS https://api.github.com/meta | python3 -c \
+  "import json,sys;print(json.dumps([c for c in json.load(sys.stdin)['hooks'] if ':' not in c]))")
+
+az group create -n "$RG" -l "$LOCATION" --tags proyecto=ghas-triage-mvp datos=ficticios -o none
+
+PARAMS="$(mktemp)"; trap 'rm -f "$PARAMS"' EXIT
+deploy() {  # $1 = deployApp, $2 = image, $3 = configureWorm
+  # Parámetros por archivo temporal (600) para no dejar el secreto en la línea de comandos.
+  DEPLOY_APP="$1" IMAGE="$2" WORM="$3" HOOKS="$HOOKS" WEBHOOK_SECRET="$WEBHOOK_SECRET" LOCATION="$LOCATION" \
+  PREFIX="$PREFIX" MY_IP="$MY_IP" MIN_REPLICAS="$MIN_REPLICAS" python3 - > "$PARAMS" <<'PY'
+import json, os
+e = os.environ
+v = {"location": e["LOCATION"], "prefix": e["PREFIX"], "myIp": e["MY_IP"], "githubHookCidrs": json.loads(e["HOOKS"]),
+     "minReplicas": int(e["MIN_REPLICAS"]), "deployApp": e["DEPLOY_APP"] == "true", "configureWorm": e["WORM"] == "true",
+     "image": e["IMAGE"], "webhookSecret": e["WEBHOOK_SECRET"]}
+print(json.dumps({"$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+                  "contentVersion": "1.0.0.0", "parameters": {k: {"value": x} for k, x in v.items()}}))
+PY
+  az deployment group create -g "$RG" -n "ghas-triage-$1" -f infra/main.bicep -p "@$PARAMS" -o none
+}
+out() { az deployment group show -g "$RG" -n "ghas-triage-$1" --query "properties.outputs.$2.value" -o tsv; }
+
+echo "1/3 Infraestructura base (identidad, ACR, Key Vault, Storage WORM, Log Analytics, entorno)…"
+deploy false "ghas-triage:latest" true
+ACR=$(out false acrName)
+
+TAG="ghas-triage:$(git rev-parse --short HEAD 2>/dev/null || date +%s)"
+echo "2/3 Construyendo $TAG en $ACR (build remoto, sin Docker local)…"
+az acr build -r "$ACR" -t "$TAG" . --only-show-errors
+
+echo "3/3 Container App…"
+deploy true "$TAG" false
+FQDN=$(out true fqdn)
+
+cat <<EOF
+
+Demo:     https://${FQDN}
+Salud:    https://${FQDN}/healthz
+Webhook:  https://${FQDN}/api/webhook/github
+Secreto:  guardado en $SECRET_FILE (y en Key Vault $(out true keyVaultName))
+
+Configura el webhook en el repo u org de laboratorio (Settings → Webhooks → Add webhook):
+  Payload URL  = https://${FQDN}/api/webhook/github
+  Content type = application/json
+  Secret       = contenido de $SECRET_FILE
+  Eventos      = Code scanning alerts, Dependabot alerts, Secret scanning alerts
+EOF

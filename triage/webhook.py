@@ -1,0 +1,131 @@
+"""Recepción de webhooks de GitHub Advanced Security.
+
+Convierte los eventos `code_scanning_alert`, `dependabot_alert` y `secret_scanning_alert` en alertas
+crudas con el mismo formato que `ingest.py`, para que pasen por el mismo flujo (normalizar → pisos →
+mapear → debate → motor de reglas). No llama a la API de GitHub: todo sale del payload firmado.
+
+Controles:
+- Firma HMAC-SHA256 (`X-Hub-Signature-256`) obligatoria, comparada en tiempo constante.
+- Sin secreto configurado, el endpoint rechaza todo (falla cerrado).
+- Replay: se descartan `X-GitHub-Delivery` ya vistos (ventana en memoria; en producción, Service Bus
+  con detección de duplicados, como en el LLD).
+- Solo se aceptan acciones que abren o reabren una alerta; el resto se registra como ignorado.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import re
+from collections import OrderedDict
+
+from .ingest import CWE_TAG, _severity_from_score
+
+EVENTS = {"code_scanning_alert", "dependabot_alert", "secret_scanning_alert"}
+OPEN_ACTIONS = {"created", "reopened", "reopened_by_user", "appeared_in_branch", "validated"}
+SEVERITY = {"critical": "critical", "high": "high", "moderate": "medium", "medium": "medium",
+            "low": "low", "warning": "medium", "error": "high", "note": "low"}
+_SAFE = re.compile(r"[^A-Za-z0-9._/@:+-]")
+
+
+class WebhookError(Exception):
+    def __init__(self, status: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+def verify_signature(secret: str | None, body: bytes, header: str | None) -> None:
+    if not secret:
+        raise WebhookError(503, "Webhook deshabilitado: falta GITHUB_WEBHOOK_SECRET")
+    if not header or not header.startswith("sha256="):
+        raise WebhookError(401, "Falta la firma X-Hub-Signature-256")
+    expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, header):
+        raise WebhookError(401, "Firma inválida")
+
+
+class DeliveryCache:
+    """Recuerda los últimos N `X-GitHub-Delivery` para descartar reenvíos."""
+
+    def __init__(self, size: int = 1000) -> None:
+        self.size = size
+        self._seen: OrderedDict[str, None] = OrderedDict()
+
+    def seen(self, delivery: str | None) -> bool:
+        if not delivery:
+            return False
+        if delivery in self._seen:
+            return True
+        self._seen[delivery] = None
+        if len(self._seen) > self.size:
+            self._seen.popitem(last=False)
+        return False
+
+
+def _clean(value, limit: int = 300) -> str:
+    """Texto del payload → cadena acotada. Es dato no confiable: nunca se usa como instrucción."""
+    return str(value or "")[:limit]
+
+
+def _repo(payload: dict, kb: dict) -> tuple[str, str]:
+    """Devuelve (repo para el KB, nombre real en GitHub).
+
+    Si el repo no está en el KB pero trae la custom property `app-id` de una app conocida, se asocia a esa
+    app (modelo app 1→N repos del onboarding) usando el primer repo de la app como referencia de rutas.
+    """
+    repo = payload.get("repository") or {}
+    name = _SAFE.sub("", _clean(repo.get("name"), 100)) or "repo-desconocido"
+    if name in kb["repo_index"]:
+        return name, name
+    props = repo.get("custom_properties") or {}
+    app_id = props.get("app-id") or props.get("app_id")
+    app = kb["apps"].get(app_id) if isinstance(app_id, str) else None
+    if app:
+        return app["repos"][0], name
+    return name, name
+
+
+def parse_event(event: str, payload: dict, kb: dict) -> dict | None:
+    """Evento de GitHub → alerta cruda, o None si la acción no abre una alerta."""
+    if event not in EVENTS:
+        raise WebhookError(400, f"Evento no soportado: {_clean(event, 50)}")
+    if payload.get("action") not in OPEN_ACTIONS:
+        return None
+    alert = payload.get("alert") or {}
+    number = alert.get("number")
+    repo_kb, repo_gh = _repo(payload, kb)
+    base = {"repo": repo_kb, "repo_github": repo_gh, "html_url": _clean(alert.get("html_url"), 300),
+            "origen": "webhook"}
+
+    if event == "code_scanning_alert":
+        rule = alert.get("rule") or {}
+        cwe = next((f"CWE-{m.group(1)}" for t in rule.get("tags") or [] if (m := CWE_TAG.search(str(t)))), None)
+        sev = rule.get("security_severity_level") or SEVERITY.get(rule.get("severity"), "medium")
+        inst = alert.get("most_recent_instance") or {}
+        loc = inst.get("location") or {}
+        return {**base, "ref": f"GH-CS-{repo_gh}-{number}", "source": _clean((alert.get("tool") or {}).get("name"), 60) or "CodeQL",
+                "kind": "code", "rule": _clean(rule.get("id"), 120), "cwe": cwe,
+                "severity": SEVERITY.get(sev, "medium"),
+                "title": _clean((inst.get("message") or {}).get("text") or rule.get("description")),
+                "file": _clean(loc.get("path"), 200) or "desconocido", "line": loc.get("start_line")}
+
+    if event == "dependabot_alert":
+        adv = alert.get("security_advisory") or {}
+        dep = alert.get("dependency") or {}
+        pkg = (dep.get("package") or {}).get("name")
+        cve = adv.get("cve_id") or adv.get("ghsa_id")
+        sev = (alert.get("security_vulnerability") or {}).get("severity") or adv.get("severity")
+        return {**base, "ref": f"GH-DB-{repo_gh}-{number}", "source": "Dependabot", "kind": "dependency",
+                "rule": _clean(cve, 40), "cwe": "CWE-1395", "severity": SEVERITY.get(sev, "medium"),
+                "title": f'{_clean(pkg, 120)}: {_clean(adv.get("summary"))}',
+                "file": _clean(dep.get("manifest_path"), 200), "line": None,
+                "cve": _clean(cve, 40), "scope": dep.get("scope") if dep.get("scope") in ("runtime", "development") else "runtime",
+                "package": _clean(pkg, 120)}
+
+    # secret_scanning_alert
+    validity = alert.get("validity") if alert.get("validity") in ("active", "inactive") else "unknown"
+    stype = _clean(alert.get("secret_type"), 80)
+    return {**base, "ref": f"GH-SS-{repo_gh}-{number}", "source": "Secret scanning", "kind": "secret",
+            "rule": stype, "cwe": "CWE-798", "severity": "high",
+            "title": f'Secreto expuesto: {_clean(alert.get("secret_type_display_name") or stype, 80)} ({validity})',
+            "file": "ver alerta en GitHub", "line": None, "validity": validity, "secret_type": stype}

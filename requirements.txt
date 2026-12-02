@@ -2,6 +2,8 @@ pyyaml>=6.0
 fastapi>=0.115
 uvicorn>=0.30
 python-multipart>=0.0.9
+# auditoría en Blob inmutable con Managed Identity (se usan solo si AUDIT_STORAGE_ACCOUNT está definido)
+azure-identity>=1.17
+azure-storage-blob>=12.20
 # opcional, modo --llm foundry (no probado):
 # openai>=1.40
-# azure-identity>=1.17

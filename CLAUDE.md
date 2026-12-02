@@ -7,33 +7,40 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 
 ## Estructura
 - `triage/` motor: `ingest` → `pipeline` (normalizar, enriquecer, pisos, mapear, motor de reglas) → `debate` → `outputs`; `engine.py` = punto de entrada y escenarios what-if.
-- `app/main.py` app web en vivo (FastAPI): `/`, `/healthz`, `/api/results`, `/api/simulate`, `/api/upload-sarif`, `/api/docs`.
+- `app/main.py` app web en vivo (FastAPI): `/`, `/healthz`, `/api/results`, `/api/simulate`, `/api/upload-sarif`, `/api/webhook/github`, `/api/webhook/feed`, `/api/webhook/results`, `/api/docs`.
+- `triage/webhook.py` (eventos GHAS firmados → alertas), `triage/audit.py` (auditoría encadenada, local o Blob WORM), `triage/workitem.py` (vista previa ADO).
+- `infra/main.bicep` infraestructura de Azure; `docs/mvp-azure.md` alcance y despliegue.
 - `web/template.html` página de la demo (los datos se inyectan en `/*__RESULTS__*/null`).
 - `data/` KB y alertas de ejemplo; `samples/` SARIF para subir en vivo; `deploy/` scripts de Azure.
 
 ## Comandos
 ```bash
 pip install -r requirements.txt
-python -m pytest -q tests                         # deben pasar 6
+pip install -r requirements-dev.txt
+python -m pytest -q tests                         # deben pasar 12
 uvicorn app.main:app --reload --port 8000         # local: http://localhost:8000
 python -m triage run && python -m triage demo     # salidas estáticas en out/
 ```
 
-## Desplegar en Azure (Container Apps)
-Requisitos: Azure CLI con sesión iniciada (`az login`) y permiso para crear un grupo de recursos.
+## Desplegar en Azure (Bicep + Container Apps)
+Detalle, costo y brechas: `docs/mvp-azure.md`. IaC en `infra/main.bicep`.
+Requisitos: Azure CLI con sesión (`az login`) y permiso para crear un grupo de recursos y asignar roles.
 1. Confirmar con el usuario la suscripción activa (`az account show`) antes de crear nada.
 2. Obtener su IP pública para restringir el acceso: `curl -s https://api.ipify.org`.
-3. Ejecutar `./deploy/deploy.sh <IP>` (bash) o `.\deploy\deploy.ps1 -MyIp <IP>` (PowerShell).
-   Crea `rg-appsec-ghas-triage-mvp` en `eastus2` con ACR, entorno de Container Apps, Log Analytics y la app
-   (build remoto en ACR; no necesita Docker local). Variables `RG`, `LOCATION`, `APP` para cambiar nombres.
-4. Verificar `https://<fqdn>/healthz` y abrir la demo.
-5. Después de la reunión: `./deploy/teardown.sh` (borra el grupo completo).
+3. `SUBSCRIPTION=<id> LOCATION=eastus2 ./deploy/deploy.sh <IP>` (o `.\deploy\deploy.ps1 -MyIp <IP>`).
+   Crea `rg-appsec-ghas-triage-mvp` con UAMI, ACR (sin admin), Key Vault, Storage WORM (sin shared key),
+   Log Analytics, entorno y Container App. Build remoto en ACR. El secreto HMAC queda en `deploy/.webhook-secret`.
+4. Verificar `https://<fqdn>/healthz` y configurar el webhook en el repo de laboratorio.
+5. Después de la reunión: `./deploy/teardown.sh` (quita la política WORM sin bloquear, borra el grupo y purga el Key Vault).
 
-Si la suscripción tiene políticas que bloquean ingress público o la creación de ACR, no forzar: reportar
-la política que bloquea y proponer alternativas (otra suscripción de sandbox, o ingress interno + VPN).
+Si la suscripción tiene políticas que bloquean ingress público, ACR Tasks o la asignación de roles, no forzar:
+reportar la política que bloquea y proponer alternativas (otra suscripción de sandbox, o ingress interno + VPN).
 
 ## Reglas para Claude Code en este repo
 - No cambiar `data/kb/policies.yaml` (pisos, tope de crédito) sin pedirlo el usuario: es gobierno, no se aprende.
 - No commitear secretos, `.env` ni salidas de `out/`.
-- No agregar acceso a APIs reales (GitHub, Azure) en esta fase: el MVP corre solo con datos de `data/`.
-- Mantener la app sin estado: los escenarios se calculan en memoria por solicitud.
+- No llamar a la API de GitHub: el MVP solo **recibe** webhooks firmados de un repo de laboratorio (sin código del banco).
+- En Azure, solo Managed Identity: nada de PATs, access keys, usuario admin de ACR ni connection strings.
+- No bloquear (lock) la política WORM en la demo: impediría borrar el grupo de recursos.
+- Mantener la app sin estado: los escenarios se calculan en memoria por solicitud. Única excepción: el feed
+  acotado de alertas del webhook (efímero); la fuente de verdad es la auditoría.

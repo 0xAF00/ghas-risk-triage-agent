@@ -12,6 +12,10 @@
    - Marcar *Adelantar 90 días* → la evidencia de despliegue envejece y los créditos se pierden.
      "Un control que nadie vuelve a probar deja de contar."
    - Subir `samples/nueva-alerta-onboarding.sarif` → llegan una SQLi (P2 por el WAF probado) y un SSRF (P1, sin control).
+4b. **Webhook en vivo (1 min).** Crear una alerta en el repo de laboratorio (o enviar
+   `samples/webhook-code-scanning.json` firmado, ver `docs/mvp-azure.md`) → pulsar *Alertas recibidas por webhook*:
+   el SSRF llega como P1 con su sustento. Mostrar `/api/webhook/feed` y el append blob de auditoría con su hash.
+   "Firmado, sin claves, y cada decisión queda en WORM."
 5. **Qué arreglar primero (30 s).** Acciones que desbloquean más créditos: insumo directo para el backlog purple.
 6. **Modo sombra (1 min).** 81% de coincidencia exacta, 0 bajadas incorrectas en P1/P2. Los 3 desacuerdos
    están clasificados: 2 son huecos del KB, 1 es una regla a mejorar. Por eso el piloto empieza en sombra.
