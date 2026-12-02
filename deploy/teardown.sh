@@ -3,7 +3,7 @@
 # y purga el Key Vault para poder volver a desplegar con los mismos nombres.
 set -euo pipefail
 RG="${RG:-rg-appsec-ghas-triage-mvp}"
-read -r -p "Se borrará el grupo $RG y su bitácora de auditoría. ¿Continuar? [s/N] " ok
+[[ "${CONFIRM:-}" == "s" ]] && ok=s || read -r -p "Se borrará el grupo $RG y su bitácora de auditoría. ¿Continuar? [s/N] " ok
 [[ "$ok" == "s" || "$ok" == "S" ]] || { echo "Cancelado."; exit 1; }
 
 ST=$(az storage account list -g "$RG" --query "[0].name" -o tsv 2>/dev/null || true)

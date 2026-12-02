@@ -1,16 +1,18 @@
 # Despliega el MVP con Bicep (infra/main.bicep). Equivalente a deploy.sh.
-# Uso: .\deploy\deploy.ps1 -MyIp 200.1.2.3 [-Subscription <id>] [-Location eastus2]
+# Uso: .\deploy\deploy.ps1 -MyIp 200.1.2.3 [-Subscription <id>] [-Location eastus2] [-Yes]
+# -Yes omite la confirmación (solo después de haber confirmado la suscripción con el usuario).
 param([string]$MyIp = "",
       [string]$Subscription = "",
       [string]$Rg = "rg-appsec-ghas-triage-mvp",
       [string]$Location = "eastus2",
       [string]$Prefix = "ghastri",
-      [int]$MinReplicas = 1)
+      [int]$MinReplicas = 1,
+      [switch]$Yes)
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 if ($Subscription) { az account set --subscription $Subscription }
 az account show --query "{suscripcion:name, id:id, tenant:tenantId, usuario:user.name}" -o table
-if ((Read-Host "¿Desplegar en esta suscripción, grupo $Rg, región $Location? [s/N]") -ne "s") { throw "Cancelado." }
+if (-not $Yes -and (Read-Host "¿Desplegar en esta suscripción, grupo $Rg, región $Location? [s/N]") -ne "s") { throw "Cancelado." }
 if (-not $MyIp) { Write-Warning "Sin IP, la demo queda abierta a internet (solo protegida por el webhook HMAC)." }
 
 foreach ($ns in "Microsoft.App","Microsoft.ContainerRegistry","Microsoft.KeyVault","Microsoft.Storage",
@@ -52,6 +54,7 @@ try {
   $tag = "ghas-triage:" + (git rev-parse --short HEAD)
   Write-Host "2/3 Construyendo $tag en $acr…"
   az acr build -r $acr -t $tag . --only-show-errors
+  if ($LASTEXITCODE) { throw "Falló az acr build (si es TasksOperationsNotAllowed, ver docs/mvp-azure.md)" }
   Write-Host "3/3 Container App…"
   Deploy $true $tag $false
 } finally { Remove-Item $paramsFile -ErrorAction SilentlyContinue }

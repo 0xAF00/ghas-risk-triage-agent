@@ -55,7 +55,7 @@ entregas repetidas en memoria; `triage-agent`, `scoring-engine` y `publisher` co
 | **Total** | **≈ 10–20** |
 
 Con `MIN_REPLICAS=0` baja a ≈ 6–8, pero el primer webhook tras un rato inactivo puede superar los 10 s
-que GitHub espera. Después de la reunión: `./deploy/teardown.sh`.
+que GitHub espera. Después de la reunión: `./deploy/teardown.sh` (o `.\deploy\teardown.ps1`).
 
 ## Datos que necesita el despliegue
 

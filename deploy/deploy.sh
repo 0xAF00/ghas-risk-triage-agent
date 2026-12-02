@@ -15,7 +15,7 @@ SECRET_FILE="deploy/.webhook-secret"
 cd "$(dirname "$0")/.."
 [[ -n "${SUBSCRIPTION:-}" ]] && az account set --subscription "$SUBSCRIPTION"
 az account show --query "{suscripcion:name, id:id, tenant:tenantId, usuario:user.name}" -o table
-read -r -p "¿Desplegar en esta suscripción, grupo $RG, región $LOCATION? [s/N] " ok
+[[ "${CONFIRM:-}" == "s" ]] && ok=s || read -r -p "¿Desplegar en esta suscripción, grupo $RG, región $LOCATION? [s/N] " ok
 [[ "$ok" == "s" || "$ok" == "S" ]] || { echo "Cancelado."; exit 1; }
 [[ -z "$MY_IP" ]] && echo "AVISO: sin IP, la demo queda abierta a internet (solo protegida por el webhook HMAC)."
 
