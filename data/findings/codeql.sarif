@@ -1,0 +1,414 @@
+{
+ "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+ "version": "2.1.0",
+ "runs": [
+  {
+   "tool": {
+    "driver": {
+     "name": "CodeQL"
+    }
+   },
+   "properties": {
+    "repository": "contoso-bank/pagos-api"
+   },
+   "results": [
+    {
+     "ruleId": "java/sql-injection",
+     "level": "error",
+     "message": {
+      "text": "Consulta SQL construida con datos del usuario (cuentaDestino)"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main/java/cb/pagos/TransferRepository.java"
+        },
+        "region": {
+         "startLine": 88
+        }
+       }
+      }
+     ],
+     "properties": {
+      "ref": "CQ-101",
+      "security-severity": "8.8",
+      "tags": [
+       "security",
+       "external/cwe/cwe-89"
+      ]
+     }
+    },
+    {
+     "ruleId": "java/missing-authentication",
+     "level": "error",
+     "message": {
+      "text": "Endpoint /transferencias/{id}/reversa sin verificación de autenticación"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main/java/cb/pagos/ReversaController.java"
+        },
+        "region": {
+         "startLine": 41
+        }
+       }
+      }
+     ],
+     "properties": {
+      "ref": "CQ-104",
+      "security-severity": "7.5",
+      "tags": [
+       "security",
+       "external/cwe/cwe-306"
+      ]
+     }
+    },
+    {
+     "ruleId": "java/idor-account-access",
+     "level": "error",
+     "message": {
+      "text": "Acceso a cuenta por id sin validar titularidad del usuario"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main/java/cb/pagos/CuentaService.java"
+        },
+        "region": {
+         "startLine": 57
+        }
+       }
+      }
+     ],
+     "properties": {
+      "ref": "CQ-105",
+      "security-severity": "8.1",
+      "tags": [
+       "security",
+       "external/cwe/cwe-639"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "tool": {
+    "driver": {
+     "name": "CodeQL"
+    }
+   },
+   "properties": {
+    "repository": "contoso-bank/pagos-worker"
+   },
+   "results": [
+    {
+     "ruleId": "java/weak-cryptographic-algorithm",
+     "level": "warning",
+     "message": {
+      "text": "Uso de DES/ECB para cifrar referencias de pago"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main/java/cb/worker/CryptoUtil.java"
+        },
+        "region": {
+         "startLine": 23
+        }
+       }
+      }
+     ],
+     "properties": {
+      "ref": "CQ-110",
+      "security-severity": "5.9",
+      "tags": [
+       "security",
+       "external/cwe/cwe-327"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "tool": {
+    "driver": {
+     "name": "CodeQL"
+    }
+   },
+   "properties": {
+    "repository": "contoso-bank/pagos-lib-commons"
+   },
+   "results": [
+    {
+     "ruleId": "java/weak-cryptographic-algorithm",
+     "level": "warning",
+     "message": {
+      "text": "Uso de DES/ECB para cifrar referencias de pago"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main/java/cb/commons/CryptoUtil.java"
+        },
+        "region": {
+         "startLine": 23
+        }
+       }
+      }
+     ],
+     "properties": {
+      "ref": "CQ-109",
+      "security-severity": "5.9",
+      "tags": [
+       "security",
+       "external/cwe/cwe-327"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "tool": {
+    "driver": {
+     "name": "CodeQL"
+    }
+   },
+   "properties": {
+    "repository": "contoso-bank/onboarding-api"
+   },
+   "results": [
+    {
+     "ruleId": "java/sql-injection",
+     "level": "error",
+     "message": {
+      "text": "Consulta SQL construida con el número de documento"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main/java/cb/onb/ClienteRepository.java"
+        },
+        "region": {
+         "startLine": 64
+        }
+       }
+      }
+     ],
+     "properties": {
+      "ref": "CQ-102",
+      "security-severity": "8.8",
+      "tags": [
+       "security",
+       "external/cwe/cwe-89"
+      ]
+     }
+    },
+    {
+     "ruleId": "java/unsafe-deserialization",
+     "level": "error",
+     "message": {
+      "text": "Deserialización de objeto no confiable en carga de expediente"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main/java/cb/onb/ExpedienteController.java"
+        },
+        "region": {
+         "startLine": 112
+        }
+       }
+      }
+     ],
+     "properties": {
+      "ref": "CQ-106",
+      "security-severity": "9.8",
+      "tags": [
+       "security",
+       "external/cwe/cwe-502"
+      ]
+     }
+    },
+    {
+     "ruleId": "java/missing-rate-limit",
+     "level": "warning",
+     "message": {
+      "text": "Validación de identidad sin límite de intentos"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main/java/cb/onb/IdentidadController.java"
+        },
+        "region": {
+         "startLine": 30
+        }
+       }
+      }
+     ],
+     "properties": {
+      "ref": "CQ-112",
+      "security-severity": "5.3",
+      "tags": [
+       "security",
+       "external/cwe/cwe-307"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "tool": {
+    "driver": {
+     "name": "CodeQL"
+    }
+   },
+   "properties": {
+    "repository": "contoso-bank/onboarding-web"
+   },
+   "results": [
+    {
+     "ruleId": "js/xss",
+     "level": "warning",
+     "message": {
+      "text": "Nombre del cliente insertado en el DOM sin encoding"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/components/Resumen.tsx"
+        },
+        "region": {
+         "startLine": 48
+        }
+       }
+      }
+     ],
+     "properties": {
+      "ref": "CQ-103",
+      "security-severity": "6.1",
+      "tags": [
+       "security",
+       "external/cwe/cwe-79"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "tool": {
+    "driver": {
+     "name": "CodeQL"
+    }
+   },
+   "properties": {
+    "repository": "contoso-bank/reportes-batch"
+   },
+   "results": [
+    {
+     "ruleId": "java/path-injection",
+     "level": "warning",
+     "message": {
+      "text": "Ruta de archivo construida con parámetro del job"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main/java/cb/rep/Exportador.java"
+        },
+        "region": {
+         "startLine": 77
+        }
+       }
+      }
+     ],
+     "properties": {
+      "ref": "CQ-107",
+      "security-severity": "6.5",
+      "tags": [
+       "security",
+       "external/cwe/cwe-22"
+      ]
+     }
+    },
+    {
+     "ruleId": "java/log-injection",
+     "level": "note",
+     "message": {
+      "text": "Dato de entrada escrito en log sin codificar"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main/java/cb/rep/Auditoria.java"
+        },
+        "region": {
+         "startLine": 19
+        }
+       }
+      }
+     ],
+     "properties": {
+      "ref": "CQ-108",
+      "security-severity": "3.1",
+      "tags": [
+       "security",
+       "external/cwe/cwe-117"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "tool": {
+    "driver": {
+     "name": "CodeQL"
+    }
+   },
+   "properties": {
+    "repository": "contoso-bank/legacy-tools"
+   },
+   "results": [
+    {
+     "ruleId": "java/sql-injection",
+     "level": "error",
+     "message": {
+      "text": "Consulta SQL concatenada en utilitario de conciliación"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/Conciliador.java"
+        },
+        "region": {
+         "startLine": 140
+        }
+       }
+      }
+     ],
+     "properties": {
+      "ref": "CQ-111",
+      "security-severity": "8.8",
+      "tags": [
+       "security",
+       "external/cwe/cwe-89"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

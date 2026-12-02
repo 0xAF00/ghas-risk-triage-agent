@@ -1,0 +1,70 @@
+{
+ "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+ "version": "2.1.0",
+ "runs": [
+  {
+   "tool": {
+    "driver": {
+     "name": "CodeQL"
+    }
+   },
+   "properties": {
+    "repository": "contoso-bank/onboarding-api"
+   },
+   "results": [
+    {
+     "ruleId": "java/sql-injection",
+     "level": "error",
+     "message": {
+      "text": "Consulta SQL construida con el correo del cliente"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main/java/cb/onb/ContactoRepository.java"
+        },
+        "region": {
+         "startLine": 52
+        }
+       }
+      }
+     ],
+     "properties": {
+      "security-severity": "8.8",
+      "tags": [
+       "security",
+       "external/cwe/cwe-089"
+      ]
+     }
+    },
+    {
+     "ruleId": "java/ssrf",
+     "level": "error",
+     "message": {
+      "text": "URL de callback construida con datos del usuario"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main/java/cb/onb/CallbackClient.java"
+        },
+        "region": {
+         "startLine": 33
+        }
+       }
+      }
+     ],
+     "properties": {
+      "security-severity": "8.1",
+      "tags": [
+       "security",
+       "external/cwe/cwe-918"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

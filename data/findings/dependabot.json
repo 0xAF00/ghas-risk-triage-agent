@@ -1,0 +1,5 @@
+[
+ {"ref": "DB-301", "repo": "pagos-api", "package": "org.apache.logging.log4j:log4j-core", "ecosystem": "maven", "scope": "runtime", "cve": "CVE-2021-44228", "severity": "critical", "summary": "Log4Shell: RCE vía JNDI lookup", "manifest": "pom.xml"},
+ {"ref": "DB-302", "repo": "reportes-batch", "package": "com.fasterxml.jackson.core:jackson-databind", "ecosystem": "maven", "scope": "runtime", "cve": "CVE-2020-36518", "severity": "high", "summary": "DoS por anidamiento profundo de objetos JSON", "manifest": "pom.xml"},
+ {"ref": "DB-303", "repo": "onboarding-web", "package": "braces", "ecosystem": "npm", "scope": "development", "cve": "CVE-2024-4068", "severity": "high", "summary": "Consumo excesivo de memoria al procesar patrones", "manifest": "package-lock.json"}
+]

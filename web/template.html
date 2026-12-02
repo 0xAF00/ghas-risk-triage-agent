@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agente de priorización GHAS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: consola de triage para jefatura y AppSec, sobria y densa
+   IDEA el libro de triage de un SOC: cada hallazgo con su prioridad antes y después, y su expediente
+   PICTURE dumbbell por hallazgo: prioridad por severidad GHAS → prioridad del agente
+   COLOUR banda oxford #0b1f4b, paneles blancos, magenta #e0115f = sube, azul acero = baja
+   TYPE Red Hat Display 700 + Red Hat Text
+   LAYOUT laptop: título+cifras arriba, dumbbell ancho debajo; teléfono: apilado */
+:root{color-scheme:light dark;--bg:light-dark(#f3f5f9,#070f26);--panel:light-dark(#ffffff,#0f1d42);--ink:light-dark(#0b1532,#e8edf7);--mute:light-dark(#56627a,#9aa7c2);--line:light-dark(#dde3ee,#22325c);--band:light-dark(#0b1f4b,#0a1838);--up:#e0115f;--down:light-dark(#2f6fd6,#6ea2ff);--ok:light-dark(#0f7a4f,#4fd39a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.1;margin:0}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:6px}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.lead{color:var(--mute);margin:0 0 18px;max-width:70ch}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.scroll{overflow-x:auto}.nw{white-space:nowrap}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,tr:focus-visible,.row:focus-visible{outline:3px solid var(--up);outline-offset:2px}
+.pill{display:inline-block;min-width:2.6em;text-align:center;padding:1px 8px;border-radius:99px;font-weight:600;font-size:14px;white-space:nowrap}
+.P1{background:#e0115f;color:#fff}.P2{background:#f59bbd;color:#3b0018}.P3{background:light-dark(#dbe4f3,#2a3d6b);color:inherit}.P4{background:light-dark(#eef1f6,#1b2850);color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{background:var(--band);color:#fff}
+.hero .lead{color:#c8d3ec}
+.hero h1{font-size:clamp(30px,4.2vw,48px);max-width:22ch;text-wrap:balance}
+.top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,3vw,48px);align-items:end}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px}
+.kpi{border-top:2px solid rgba(255,255,255,.25);padding-top:8px}
+.kpi b{display:block;font:700 clamp(28px,3.4vw,40px)/1 "Red Hat Display",sans-serif}
+.kpi span{color:#c8d3ec;font-size:14px}
+.kpi.hot b{color:#ff6ea3}
+.sample{font-size:13px;color:#9fb0d6;margin-top:16px}
+.chart{margin-top:28px;padding:18px clamp(12px,2vw,24px)}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:14px;color:var(--mute);margin-bottom:10px}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-right:6px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
+.head{font-size:13px;color:var(--mute);border-bottom:1px solid var(--line);padding-bottom:4px}
+.head .ticks{display:grid;grid-template-columns:repeat(4,1fr);text-align:center}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);align-items:center;border-bottom:1px solid var(--line);padding:5px 0;background:none;border-left:0;border-right:0;border-top:0;width:100%;text-align:left}
+.row:hover,.row.sel{background:light-dark(#f6f8fc,#13244f)}
+.lab{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:10px}
+.lab b{font-weight:600;margin-right:6px}
+.track{position:relative;height:22px;background:linear-gradient(90deg,transparent calc(25% - .5px),var(--line) 0 calc(25% + .5px),transparent 0 calc(50% - .5px),var(--line) 0 calc(50% + .5px),transparent 0 calc(75% - .5px),var(--line) 0 calc(75% + .5px),transparent 0)}
+.seg{position:absolute;top:10px;height:3px;border-radius:2px}
+.b4,.af{position:absolute;top:4px;width:14px;height:14px;border-radius:50%;transform:translateX(-50%)}
+.b4{border:2px solid var(--mute);background:var(--panel)}
+@media(max-width:600px){.top{grid-template-columns:1fr}.lab .t{display:none}.grid,.row{grid-template-columns:minmax(0,.7fr) minmax(0,1.6fr)}}
+</style>
+<header class="band hero">
+ <div class="wrap">
+  <div class="top">
+   <div>
+    <h1 id="title">Con el contexto del banco, 6 hallazgos suben y 3 bajan de prioridad</h1>
+    <p class="lead" id="sub">Agente de priorización contextual sobre alertas de GHAS: misma entrada, prioridad decidida con el perfil de riesgo de cada app, los controles con evidencia vigente y pisos que nada rebaja.</p>
+   </div>
+   <div class="kpis" id="kpis"></div>
+  </div>
+  <p class="sample" id="meta">Datos ficticios de Contoso Bank para demo.</p>
+ </div>
+</header>
+
+
+<style>
+.sim{display:none}.live .sim{display:block}
+.simp{padding:16px clamp(12px,2vw,24px);border-left:4px solid var(--up)}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px;margin:10px 0}
+.opt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:44px;cursor:pointer;font-size:15px}
+.opt input{width:20px;height:20px;margin:2px 0 0;accent-color:#e0115f;flex:none}
+.opt:has(input:checked){border-color:var(--up);background:light-dark(#fff0f5,#2a0f2a)}
+.acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:9px 14px;min-height:44px}
+.btn.pri{background:#e0115f;border-color:#e0115f;color:#fff}
+.chg{margin-top:12px;font-size:15px}
+.chg .pill{margin:0 2px}
+.chg li{margin:3px 0}
+.status{font-size:14px;color:var(--mute)}
+</style>
+<section class="band sim" style="padding-bottom:8px">
+ <div class="wrap panel simp">
+  <h2 style="font-size:24px">Simulador en vivo</h2>
+  <p class="lead" style="margin-bottom:4px">Cambia el estado de un control o del tiempo y el agente recalcula todo el backlog en el servidor.</p>
+  <div class="opts" id="opts"></div>
+  <div class="acts">
+   <button class="btn" type="button" id="reset">Restablecer</button>
+   <label class="btn" for="sarif" style="cursor:pointer">Subir SARIF…</label>
+   <input type="file" id="sarif" accept=".sarif,.json" style="position:absolute;opacity:0;width:1px;height:1px">
+   <span class="status" id="status" aria-live="polite">Línea base cargada.</span>
+  </div>
+  <div class="chg" id="chg"></div>
+ </div>
+</section>
+<section class="band" style="padding-top:16px">
+ <div class="wrap panel chart">
+  <div class="legend"><span><i class="dot" style="border:2px solid var(--mute)"></i>Prioridad solo por severidad GHAS</span><span><i class="dot" style="background:var(--up)"></i>Agente: sube</span><span><i class="dot" style="background:var(--down)"></i>Agente: baja</span><span><i class="dot" style="background:var(--ink)"></i>Sin cambio</span><span>Toca una fila para ver su expediente</span></div>
+  <div class="grid head"><span>Hallazgo</span><span class="ticks"><span>P1</span><span>P2</span><span>P3</span><span>P4</span></span></div>
+  <div id="bells"></div>
+ </div>
+</section>
+
+<style>
+.lev{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
+.lev .panel{padding:16px}
+.lev h3{font-size:18px;margin-bottom:8px}
+.lev ul{margin:0;padding-left:18px;font-size:15px}
+.tag{font-size:13px;color:var(--mute)}
+</style>
+<section class="band" style="padding-top:8px">
+ <div class="wrap">
+  <h2>Qué arreglar primero para bajar más riesgo</h2>
+  <p class="lead">Créditos denegados por un único bloqueo corregible. Cada acción es también un caso para el backlog purple.</p>
+  <div class="lev" id="lev"></div>
+ </div>
+</section>
+
+<style>
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.tab{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:8px 14px;min-height:44px;text-align:left}
+.tab[aria-selected=true]{border-color:var(--up);box-shadow:inset 0 0 0 1px var(--up)}
+.tab small{display:block;color:var(--mute);font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:600;color:var(--mute);font-size:13px;border-bottom:1px solid var(--line);padding:8px 6px}
+td{border-bottom:1px solid var(--line);padding:9px 6px;vertical-align:top}
+tbody tr{cursor:pointer}tbody tr:hover,tbody tr.sel{background:light-dark(#f6f8fc,#13244f)}
+.why{color:var(--mute);font-size:14px}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mute);font-size:13px;flex:none}}
+</style>
+<section class="band" style="padding-top:8px">
+ <div class="wrap">
+  <h2>Backlog priorizado por aplicación</h2>
+  <p class="lead">Una app agrupa todos sus repos. El índice de riesgo pondera P1×10, P2×5, P3×2, P4×1.</p>
+  <div class="tabs" id="tabs" role="tablist"></div>
+  <div class="panel scroll" style="padding:4px 12px"><table class="stack"><thead><tr><th>ID</th><th>Hallazgo</th><th>CWE</th><th>Repos</th><th>GHAS</th><th>Agente</th><th>SLA</th><th>Por qué</th></tr></thead><tbody id="rows"></tbody></table></div>
+ </div>
+</section>
+
+<style>
+.det{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.det .panel{padding:18px}
+.route{list-style:none;margin:0;padding:0;position:relative}
+.route li{position:relative;padding:0 0 14px 28px}
+.route li::before{content:"";position:absolute;left:6px;top:6px;width:12px;height:12px;border-radius:50%;background:var(--panel);border:2px solid var(--ink)}
+.route li::after{content:"";position:absolute;left:12px;top:20px;bottom:0;width:2px;background:var(--line)}
+.route li:last-child::after{display:none}
+.route li.hit::before{background:var(--up);border-color:var(--up)}
+.route li.skip{opacity:.55}
+.route b{font-family:"Red Hat Display",sans-serif}
+.route .r{font-weight:600;margin-left:6px}
+.route p{margin:2px 0 0;font-size:14px;color:var(--mute);overflow-wrap:anywhere}
+.msg{border-left:3px solid var(--line);padding:6px 10px;margin:8px 0;font-size:14px;overflow-wrap:anywhere}
+.msg b{display:block;font-size:13px}
+.msg.Defensor{border-color:var(--ok)}.msg.Atacante{border-color:var(--up)}.msg.Juez{border-color:var(--ink);background:light-dark(#f6f8fc,#13244f)}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;margin:12px 0 0}
+.facts dt{color:var(--mute)}.facts dd{margin:0;overflow-wrap:anywhere}
+@media(max-width:760px){.det{grid-template-columns:1fr}}
+</style>
+<section class="band" style="padding-top:8px" id="expediente">
+ <div class="wrap">
+  <h2 id="dtitle">Expediente del hallazgo</h2>
+  <p class="lead" id="dsub"></p>
+  <div class="det">
+   <div class="panel"><h3 style="font-size:18px;margin-bottom:12px">Recorrido por la lógica de procesamiento</h3><ol class="route" id="route"></ol></div>
+   <div class="panel"><h3 style="font-size:18px">Debate sobre los controles</h3><div id="debate"></div><dl class="facts" id="facts"></dl></div>
+  </div>
+ </div>
+</section>
+
+<style>
+.sh{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:16px;align-items:start}
+.big{font:700 clamp(36px,5vw,56px)/1 "Red Hat Display",sans-serif}
+.metric{padding:14px 0;border-bottom:1px solid var(--line)}.metric:last-child{border:0}
+.metric span{color:var(--mute);font-size:14px;display:block}
+@media(max-width:760px){.sh{grid-template-columns:1fr}}
+</style>
+<section class="band" style="padding-top:8px">
+ <div class="wrap">
+  <h2>Modo sombra: agente contra analistas</h2>
+  <p class="lead">Los analistas priorizaron sin ver al agente. Cada desacuerdo se revisa y se clasifica: así se sabe si falla el modelo o el KB.</p>
+  <div class="sh">
+   <div class="panel" style="padding:4px 18px" id="smetrics"></div>
+   <div class="panel scroll" style="padding:4px 12px"><table class="stack"><thead><tr><th>ID</th><th>Agente</th><th>Analista</th><th>Revisión</th></tr></thead><tbody id="srows"></tbody></table></div>
+  </div>
+ </div>
+</section>
+
+<footer class="band" style="padding-top:8px;color:var(--mute);font-size:14px">
+ <div class="wrap">
+  <p id="foot">Generado con <code>python -m triage run</code> y <code>python -m triage demo</code>. En modo determinista el mapeo y el debate se resuelven con reglas sobre el KB; el adaptador a Azure AI Foundry solo redacta el sustento y nunca cambia la prioridad.</p>
+ </div>
+</footer>
+
+<script>
+{
+const LIVE = /*__LIVE__*/false;
+const BASE = /*__RESULTS__*/null;
+const SCN = {
+  netpol_pagos: 'Aplicar NetworkPolicy deny east-west en APP-PAGOS',
+  waf_xss_bloqueo: 'Pasar el WAF anti-XSS a bloqueo y repetir su prueba',
+  apim_schema_reprueba: 'Repetir la prueba purple de esquema en APIM',
+  mas_90_dias: 'Adelantar 90 días sin volver a verificar controles',
+  log4j_reportes: 'Llega Log4Shell en reportes-batch (app interna)',
+};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pn = p => +String(p).slice(1);
+const pill = p => `<span class="pill ${esc(p)}">${esc(p)}</span>`;
+const $ = id => document.getElementById(id);
+let R = BASE, F = {}, app = null, cur = 'CQ-101';
+
+const mark = () => document.querySelectorAll('[data-id]').forEach(e => e.classList.toggle('sel', e.dataset.id === cur));
+
+const drawTabs = () => {
+  if (!R.apps.some(a => a.app_id === app)) app = R.apps[0].app_id;
+  $('tabs').innerHTML = R.apps.map(a => `<button class="tab" role="tab" aria-selected="${a.app_id === app}" data-app="${esc(a.app_id)}"><b>${esc(a.app_id)}</b> · índice ${esc(a.indice_riesgo)}<small>${esc(a.nombre)} · ${a.repos.length} repo(s) · ${['P1','P2','P3','P4'].map(p => `${p}:${a.conteo[p]}`).join(' ')}</small></button>`).join('');
+  const a = R.apps.find(x => x.app_id === app);
+  $('rows').innerHTML = a.hallazgos.map(id => { const f = F[id]; const el = f.creditos.find(c => c.elegible);
+    const why = f.piso ? 'Piso: ' + f.piso : el ? 'Crédito: ' + el.control : f.creditos.length ? 'Crédito denegado' : f.app_id ? 'Sin control aplicable' : 'Requiere onboarding';
+    return `<tr tabindex="0" data-id="${esc(id)}"><td data-l="ID" class="nw"><b>${esc(id)}</b></td><td data-l="Hallazgo">${esc(f.title)}</td><td data-l="CWE" class="nw">${esc(f.cwe)}</td><td data-l="Repos">${esc(f.repos.join(', '))}</td><td data-l="GHAS">${pill(f.prioridad_antes)}</td><td data-l="Agente">${pill(f.prioridad)}</td><td data-l="SLA" class="nw">${esc(f.sla_dias)} días</td><td data-l="Por qué" class="why">${esc(why)}</td></tr>`; }).join('');
+  mark();
+};
+
+const show = (id, scroll) => {
+  const f = F[id]; if (!f) return; cur = id;
+  $('dtitle').textContent = `Expediente ${f.id}: ${f.prioridad_antes} → ${f.prioridad}`;
+  $('dsub').textContent = `${f.title} · ${f.cwe} · ${f.app_nombre} · fuentes: ${f.sources.join(' + ')}`;
+  $('route').innerHTML = f.steps.map(st => {
+    const skip = st.resultado === 'Omitido', hit = st.paso === '¿Piso?' && st.resultado !== 'No';
+    return `<li class="${skip ? 'skip' : ''}${hit ? ' hit' : ''}"><b>${esc(st.paso)}</b><span class="r">${esc(st.resultado)}</span><p>${esc(st.detalle)}</p></li>`;
+  }).join('');
+  $('debate').innerHTML = f.debate.length ? f.debate.map(t => `<div class="msg ${esc(t.rol)}"><b>${esc(t.rol)} · ${esc(t.control)}</b>${esc(t.texto)}</div>`).join('') : `<p class="tag">${esc(f.piso ? 'Resuelto por piso: no se debate.' : 'Sin control candidato: no se debate.')}</p>`;
+  const facts = [['Prioridad', `${f.prioridad} · SLA ${f.sla_dias} días`], ['Sustento', f.sustento_llm || f.sustento], ['Remediación', f.patron || '—'], ['Alertas origen', f.locations.map(l => `${l.ref} ${l.repo}/${l.file}${l.line ? ':' + l.line : ''}`).join(' · ')]];
+  $('facts').innerHTML = facts.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('');
+  mark();
+  if (scroll) $('expediente').scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'});
+};
+
+const render = res => {
+  R = res; F = Object.fromEntries(R.hallazgos.map(f => [f.id, f]));
+  const k = R.kpis, m = R.meta, s = R.sombra;
+  $('title').textContent = `Con el contexto del banco, ${k.suben} hallazgos suben y ${k.bajan} bajan de prioridad`;
+  $('meta').textContent = `${m.organizacion} · fuentes: ${m.fuentes.join(', ')} · política ${m.politica} · corte ${m.fecha_corte} · modo ${m.modo}` + (LIVE ? ' · en vivo' : '');
+  const kp = [
+    [`${m.alertas_recibidas}→${m.hallazgos}`, 'alertas → hallazgos (dedup y agrupación)'],
+    [`${k.antes.P1}→${k.despues.P1}`, 'P1 por severidad → P1 del agente', true],
+    [k.por_piso, 'resueltos por piso, sin LLM'],
+    [`${k.con_credito}/${k.con_credito + k.credito_denegado}`, 'créditos concedidos / debatidos'],
+    [`${Math.round(s.coincidencia_exacta * 100)}%`, 'coincidencia con analistas'],
+    [s.bajadas_incorrectas_p1p2, 'bajadas incorrectas en P1/P2', true],
+  ];
+  $('kpis').innerHTML = kp.map(([v, l, h]) => `<div class="kpi${h ? ' hot' : ''}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+  const pos = p => (pn(p) - .5) * 25;
+  const order = [...R.hallazgos].sort((a, b) => pn(a.prioridad) - pn(b.prioridad) || b.cambio - a.cambio || a.id.localeCompare(b.id));
+  $('bells').innerHTML = order.map(f => {
+    const a = pos(f.prioridad_antes), d = pos(f.prioridad);
+    const col = f.cambio > 0 ? 'var(--up)' : f.cambio < 0 ? 'var(--down)' : 'var(--ink)';
+    const seg = a === d ? '' : `<i class="seg" style="left:${Math.min(a, d)}%;width:${Math.abs(a - d)}%;background:${col}"></i>`;
+    return `<button class="row" data-id="${esc(f.id)}" aria-label="${esc(f.id)}: ${esc(f.prioridad_antes)} a ${esc(f.prioridad)}"><span class="lab"><b>${esc(f.id)}</b><span class="t">${esc(f.title)}</span></span><span class="track">${seg}<i class="b4" style="left:${a}%"></i><i class="af" style="left:${d}%;background:${col}"></i></span></button>`;
+  }).join('');
+  $('lev').innerHTML = R.palanca.length ? R.palanca.map(x => `<div class="panel"><h3>${esc(x.accion)}</h3><div class="tag">Desbloquea: ${esc(x.controles.join(', '))}</div><ul>${x.hallazgos.map(h => `<li>${esc(h.id)}: ${pill(h.de)} → ${pill(h.a)}</li>`).join('')}</ul></div>`).join('') : '<p class="lead">Sin acciones pendientes: todos los créditos bloqueados por una causa corregible ya están resueltos.</p>';
+  $('smetrics').innerHTML = [
+    [`${Math.round(s.coincidencia_exacta * 100)}%`, 'coincidencia exacta'],
+    [`${Math.round(s.coincidencia_1_nivel * 100)}%`, 'coincidencia ±1 nivel'],
+    [s.bajadas_incorrectas_p1p2, 'bajadas incorrectas en P1/P2 del analista (meta: 0)'],
+  ].map(([v, l]) => `<div class="metric"><div class="big">${esc(v)}</div><span>${esc(l)}</span></div>`).join('');
+  const srt = [...s.filas].sort((a, b) => a.coincide - b.coincide);
+  $('srows').innerHTML = srt.map(r => `<tr tabindex="0" data-id="${esc(r.id)}"><td data-l="ID" class="nw"><b>${esc(r.id)}</b></td><td data-l="Agente">${pill(r.agente)}</td><td data-l="Analista">${pill(r.analista)}</td><td data-l="Revisión">${r.coincide ? '<span class="tag">Coincide</span>' : `<b>${esc(r.revision ? r.revision.clasificacion : 'Pendiente')}</b> <span class="why">${esc(r.direccion)}. ${esc(r.revision ? r.revision.detalle : '')}</span>`}</td></tr>`).join('');
+  const ch = R.cambios || [];
+  $('chg').innerHTML = LIVE && (ch.length || (R.meta.escenarios || []).length) ? (ch.length ? `<b>Cambios frente a la línea base:</b><ul>${ch.map(c => `<li><button class="btn" type="button" data-id="${esc(c.id)}" style="min-height:0;padding:2px 8px">${esc(c.id)}</button> ${c.nuevo ? 'nuevo → ' + pill(c.a) : pill(c.de) + ' → ' + pill(c.a)} ${esc(F[c.id] ? F[c.id].title : '')}</li>`).join('')}</ul>` : '<b>Sin cambios de prioridad frente a la línea base.</b>') : '';
+  drawTabs();
+  show(F[cur] ? cur : order[0].id, false);
+};
+
+if (LIVE) {
+  document.documentElement.classList.add('live');
+  $('opts').innerHTML = Object.entries(SCN).map(([id, t]) => `<label class="opt"><input type="checkbox" id="sc-${id}" value="${id}"><span>${esc(t)}</span></label>`).join('');
+  const sel = () => [...document.querySelectorAll('#opts input:checked')].map(i => i.value);
+  const call = async (url, opts) => {
+    $('status').textContent = 'Recalculando…';
+    try {
+      const r = await fetch(url, opts);
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.detail || r.status);
+      render(j);
+      const n = (j.cambios || []).length;
+      $('status').textContent = `Recalculado: ${j.meta.alertas_recibidas} alertas, ${n} cambio(s) de prioridad.`;
+    } catch (e) { $('status').textContent = 'No se pudo recalcular: ' + e.message; }
+  };
+  $('opts').addEventListener('change', () => call('api/simulate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({escenarios: sel()})}));
+  $('reset').addEventListener('click', () => { document.querySelectorAll('#opts input').forEach(i => i.checked = false); render(BASE); $('status').textContent = 'Línea base cargada.'; });
+  $('sarif').addEventListener('change', e => {
+    const file = e.target.files[0]; if (!file) return;
+    const fd = new FormData(); fd.append('file', file);
+    call('api/upload-sarif?escenarios=' + encodeURIComponent(sel().join(',')), {method: 'POST', body: fd});
+    e.target.value = '';
+  });
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-app]'); if (t) { app = t.dataset.app; drawTabs(); return; }
+  const r = e.target.closest('[data-id]'); if (r) show(r.dataset.id, true);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('tr[data-id]')) show(e.target.dataset.id, true); });
+
+render(BASE);
+}
+</script>
+</body>
+</html>

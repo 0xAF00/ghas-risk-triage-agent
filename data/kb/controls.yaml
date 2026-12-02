@@ -1,0 +1,77 @@
+# Registro de controles con evidencia (declarado / desplegado / efectivo)
+# Datos ficticios de Contoso Bank — solo para demo.
+schema_version: "0.1"
+controls:
+  - id: CB-WAF-SQLI-01
+    nombre: Regla WAF anti-SQLi
+    capa: cloudflare
+    cwe: [CWE-89]
+    efecto: reduce
+    max_credito: 1
+    aplica_a_rutas: [pagos-api/publica, onboarding-api/publica]
+    desplegado: {estado: bloqueo, verificado: 2026-11-28, fuente: colector-cloudflare}
+    efectivo: {prueba: purple-sqli-payloads-v3, resultado: bloqueado, fecha: 2026-11-20, vence: 2027-02-18}
+    patron_remediacion: CB-PAT-WEB-07 (consultas parametrizadas)
+
+  - id: CB-WAF-XSS-01
+    nombre: Regla WAF anti-XSS
+    capa: cloudflare
+    cwe: [CWE-79]
+    efecto: reduce
+    max_credito: 1
+    aplica_a_rutas: [onboarding-web/publica]
+    desplegado: {estado: registro, verificado: 2026-11-28, fuente: colector-cloudflare}
+    efectivo: {prueba: purple-xss-v2, resultado: detectado-no-bloqueado, fecha: 2026-11-15, vence: 2027-02-13}
+    patron_remediacion: CB-PAT-WEB-03 (encoding de salida + CSP)
+
+  - id: CB-APIM-JWT-01
+    nombre: validate-jwt en APIM
+    capa: apim
+    cwe: [CWE-306, CWE-287]
+    efecto: reduce
+    max_credito: 1
+    aplica_a_rutas: [pagos-api/publica, onboarding-api/publica]
+    desplegado: {estado: aplicado, verificado: 2026-11-29, fuente: export-policies-apim}
+    efectivo: {prueba: purple-authn-bypass-v1, resultado: bloqueado, fecha: 2026-11-22, vence: 2027-02-20}
+    patron_remediacion: CB-PAT-API-02 (autenticación obligatoria en el servicio)
+
+  - id: CB-APIM-SCHEMA-01
+    nombre: Validación de esquema de request en APIM
+    capa: apim
+    cwe: [CWE-502, CWE-20]
+    efecto: reduce
+    max_credito: 1
+    aplica_a_rutas: [onboarding-api/publica]
+    desplegado: {estado: aplicado, verificado: 2026-11-29, fuente: export-policies-apim}
+    efectivo: {prueba: purple-deser-v1, resultado: bloqueado, fecha: 2026-08-10, vence: 2026-11-08}
+    patron_remediacion: CB-PAT-API-05 (deserialización segura con allowlist de tipos)
+
+  - id: CB-NGINX-RL-01
+    nombre: Rate limiting en NGINXaaS
+    capa: nginxaas
+    cwe: [CWE-307, CWE-770]
+    efecto: reduce
+    max_credito: 1
+    aplica_a_rutas: [onboarding-api/publica, onboarding-web/publica]
+    desplegado: {estado: aplicado, verificado: 2026-11-27, fuente: colector-nginxaas}
+    efectivo: {prueba: purple-bruteforce-v2, resultado: bloqueado, fecha: 2026-11-18, vence: 2027-02-16}
+    patron_remediacion: CB-PAT-API-09 (bloqueo progresivo + MFA step-up)
+
+  - id: CB-AKS-NETPOL-01
+    nombre: NetworkPolicy deny east-west por defecto
+    capa: aks
+    tipo: segmentacion            # cierra rutas internas que saltan el borde
+    efecto: habilitador
+    aplica_a_apps:
+      APP-PAGOS: {estado: ausente, verificado: 2026-11-30, fuente: api-kubernetes}
+      APP-ONBOARD: {estado: aplicado, verificado: 2026-11-30, fuente: api-kubernetes}
+      APP-REPORTES: {estado: aplicado, verificado: 2026-11-30, fuente: api-kubernetes}
+
+  - id: CB-VAULT-01
+    nombre: Secretos en HashiCorp Vault / Key Vault
+    capa: plataforma
+    cwe: [CWE-798]
+    efecto: elimina               # si el secreto ya está en el repo, el control no compensa
+    max_credito: 0
+    aplica_a_rutas: []
+    patron_remediacion: CB-PAT-SEC-01 (rotación + carga desde Vault)

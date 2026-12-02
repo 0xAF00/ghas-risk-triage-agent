@@ -1,0 +1,256 @@
+"""Lógica de procesamiento: normalizar → enriquecer → pisos → mapear → debatir → motor de reglas."""
+from __future__ import annotations
+
+from pathlib import PurePosixPath
+
+from .debate import run_debate
+
+SEV_ORDER = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+PRIO = ["P1", "P2", "P3", "P4"]
+
+
+def _p(n: int) -> str:
+    return PRIO[max(0, min(3, n - 1))]
+
+
+def _n(p: str) -> int:
+    return PRIO.index(p) + 1
+
+
+# ---------------------------------------------------------------- 1. Normalizar
+def normalize(alerts: list[dict], kb: dict) -> list[dict]:
+    """Elimina duplicados entre buscadores y agrupa la misma causa raíz en varios repos de una app."""
+    alerts = sorted(alerts, key=lambda a: a["ref"])
+    findings: list[dict] = []
+
+    def merge(f: dict, a: dict, motivo: str) -> None:
+        f["refs"].append(a["ref"])
+        if a["source"] not in f["sources"]:
+            f["sources"].append(a["source"])
+        if a["repo"] not in f["repos"]:
+            f["repos"].append(a["repo"])
+        f["locations"].append({"repo": a["repo"], "file": a["file"], "line": a["line"], "source": a["source"], "ref": a["ref"]})
+        if SEV_ORDER[a["severity"]] > SEV_ORDER[f["severity"]]:
+            f["severity"] = a["severity"]
+        f["normalizacion"].append(motivo)
+
+    for a in alerts:
+        target = None
+        motivo = ""
+        for f in findings:
+            if f["kind"] != a["kind"] or f["cwe"] != a["cwe"]:
+                continue
+            if a["kind"] == "code":
+                same_place = any(
+                    l["repo"] == a["repo"] and l["file"] == a["file"] and abs((l["line"] or 0) - (a["line"] or 0)) <= 5
+                    for l in f["locations"])
+                if same_place and a["source"] not in f["sources"]:
+                    target, motivo = f, f'{a["ref"]} ({a["source"]}) es el mismo hallazgo que {f["id"]}: duplicado eliminado'
+                    break
+                app_a = kb["repo_index"].get(a["repo"], {}).get("app_id")
+                app_f = kb["repo_index"].get(f["repos"][0], {}).get("app_id")
+                if (app_a and app_a == app_f and a["rule"] == f["rule"] and a["repo"] not in f["repos"]
+                        and PurePosixPath(a["file"]).name == PurePosixPath(f["locations"][0]["file"]).name):
+                    target, motivo = f, f'{a["ref"]} en {a["repo"]} comparte causa raíz con {f["id"]} (misma app, regla y componente): agrupado'
+                    break
+        if target:
+            merge(target, a, motivo)
+            continue
+        findings.append({
+            "id": a["ref"], "refs": [a["ref"]], "sources": [a["source"]], "repos": [a["repo"]],
+            "kind": a["kind"], "rule": a["rule"], "cwe": a["cwe"], "severity": a["severity"], "title": a["title"],
+            "cve": a.get("cve"), "scope": a.get("scope"), "package": a.get("package"),
+            "validity": a.get("validity"), "secret_type": a.get("secret_type"),
+            "locations": [{"repo": a["repo"], "file": a["file"], "line": a["line"], "source": a["source"], "ref": a["ref"]}],
+            "normalizacion": [],
+            "steps": [],
+        })
+    for f in findings:
+        detalle = "; ".join(f["normalizacion"]) or "Hallazgo único, formato SARIF canónico"
+        f["steps"].append({"paso": "Normalizar", "resultado": f'{len(f["refs"])} alerta(s) → 1 hallazgo', "detalle": detalle})
+    return findings
+
+
+# ---------------------------------------------------------------- 2. Enriquecer
+def enrich(f: dict, kb: dict) -> None:
+    app = kb["repo_index"].get(f["repos"][0])
+    pol = kb["policies"]
+    if app:
+        perfil = app["perfil_riesgo"]
+        rutas = [r for r in app["rutas"] if r["repo"] in f["repos"]]
+        if not rutas:  # librería compartida: hereda las rutas de la app que la consume
+            rutas = list(app["rutas"])
+            ruta_nota = "librería compartida: hereda las rutas de la app"
+        else:
+            ruta_nota = ""
+        f.update({
+            "app_id": app["app_id"], "app_nombre": app["nombre"], "tier": perfil["tier"],
+            "exposicion": perfil["exposicion"], "dato": perfil["dato"], "regulacion": perfil["regulacion"],
+            "rutas": rutas,
+            "amenazas": [t for t in app["amenazas"] if f["cwe"] in t["cwe"]],
+        })
+    else:
+        f.update({"app_id": None, "app_nombre": "Sin onboarding", "tier": "desconocido", "exposicion": "desconocida",
+                  "dato": [], "regulacion": [], "rutas": [], "amenazas": []})
+        ruta_nota = "repo sin app-id"
+    f["en_produccion"] = any(r in kb["runtime"]["en_produccion"] for r in f["repos"])
+    f["kev"] = bool(f.get("cve") and f["cve"] in kb["kev"])
+    f["epss"] = kb["epss"].get(f.get("cve")) if f.get("cve") else None
+    f["patron"] = kb["patterns"].get(f["cwe"])
+    rutas_txt = ", ".join(f'{r["id"]} ({r["tipo"]}: {" → ".join(r["capas"])})' for r in f["rutas"]) or "—"
+    detalle = (f'App: {f["app_id"] or "—"} · tier {f["tier"]} · exposición {f["exposicion"]} · '
+               f'dato: {", ".join(f["dato"]) or "—"} · rutas: {rutas_txt}'
+               + (f" · {ruta_nota}" if ruta_nota else "")
+               + (f' · KEV: sí' if f["kev"] else "")
+               + (f' · EPSS {f["epss"]:.2f}' if f["epss"] is not None else ""))
+    f["steps"].append({"paso": "Enriquecer", "resultado": f'{f["repos"][0]} → {f["app_id"] or "sin app-id"}', "detalle": detalle})
+    _ = pol
+
+
+# ---------------------------------------------------------------- 3. Pisos
+def check_floor(f: dict, kb: dict) -> dict | None:
+    pol = kb["policies"]
+    piso = None
+    if f["kev"] and f["exposicion"] == "internet":
+        piso = next(p for p in pol["pisos"] if p["id"] == "PISO-KEV-INTERNET")
+    elif f["kind"] == "secret" and f.get("validity") == "active":
+        piso = next(p for p in pol["pisos"] if p["id"] == "PISO-SECRETO-VALIDO")
+    if piso:
+        f["steps"].append({"paso": "¿Piso?", "resultado": f'Sí → {piso["prioridad"]} directo',
+                           "detalle": f'{piso["id"]}: {piso["descripcion"]}. No pasa por el LLM ni por el debate.'})
+    else:
+        f["steps"].append({"paso": "¿Piso?", "resultado": "No", "detalle": "Ningún piso aplica; continúa al mapeo."})
+    return piso
+
+
+# ---------------------------------------------------------------- 4. Mapear
+def map_controls(f: dict, kb: dict) -> list[dict]:
+    if not f["app_id"]:
+        f["steps"].append({"paso": "Mapear", "resultado": "Sin candidatos",
+                           "detalle": "REGLA-SIN-ONBOARDING: el repo no tiene app-id; no se buscan controles hasta registrar la app."})
+        return []
+    ruta_ids = {r["id"] for r in f["rutas"]}
+    candidatos = [c for c in kb["controls"].values()
+                  if f["cwe"] in (c.get("cwe") or []) and c.get("efecto") == "reduce"
+                  and ruta_ids & set(c.get("aplica_a_rutas") or [])]
+    no_aplican = [c for c in kb["controls"].values()
+                  if f["cwe"] in (c.get("cwe") or []) and c.get("efecto") != "reduce"]
+    amen = ", ".join(f'{t["id"]} {t["titulo"]}' for t in f["amenazas"]) or "sin amenaza modelada"
+    if candidatos:
+        res = "Candidatos: " + ", ".join(c["id"] for c in candidatos)
+    else:
+        res = "Sin control candidato"
+    detalle = f'{f["cwe"]} → {amen}.'
+    if no_aplican:
+        detalle += " No dan crédito por su efecto: " + ", ".join(f'{c["id"]} ({c["efecto"]})' for c in no_aplican) + "."
+    f["steps"].append({"paso": "Mapear", "resultado": res, "detalle": detalle})
+    return candidatos
+
+
+# ---------------------------------------------------------------- 6. Motor de reglas
+def score(f: dict, kb: dict) -> tuple[int, list[str]]:
+    pol = kb["policies"]
+    mods = pol["modificadores"]
+    pts = pol["puntaje_base"][f["severity"]]
+    trace = [f'base {f["severity"]} = {pts}']
+    e = mods["exposicion"][f["exposicion"]]
+    pts += e
+    trace.append(f'exposición {f["exposicion"]} {e:+d}')
+    t = mods["tier"].get(f["tier"], 0)
+    pts += t
+    trace.append(f'tier {f["tier"]} {t:+d}')
+    if f["epss"] is not None and f["epss"] >= mods["epss_alto"]["umbral"]:
+        pts += mods["epss_alto"]["puntos"]
+        trace.append(f'EPSS {f["epss"]:.2f} {mods["epss_alto"]["puntos"]:+d}')
+    if f.get("scope") == "development":
+        pts += mods["dependencia_dev"]
+        trace.append(f'dependencia de desarrollo {mods["dependencia_dev"]:+d}')
+    return pts, trace
+
+
+def points_to_priority(pts: int, kb: dict) -> str:
+    for p in PRIO:
+        if pts >= kb["policies"]["puntaje_a_prioridad"][p]:
+            return p
+    return "P4"
+
+
+def process(findings: list[dict], kb: dict) -> list[dict]:
+    pol = kb["policies"]
+    for f in findings:
+        enrich(f, kb)
+        f["prioridad_antes"] = pol["prioridad_por_severidad_ghas"][f["severity"]]
+        piso = check_floor(f, kb)
+        f["piso"] = piso["id"] if piso else None
+        f["debate"] = []
+        f["creditos"] = []
+        f["acciones_palanca"] = []
+        f["regla_fija"] = None
+
+        if piso:
+            f["steps"].append({"paso": "Mapear", "resultado": "Omitido", "detalle": "Resuelto por piso."})
+            f["steps"].append({"paso": "Debatir", "resultado": "Omitido", "detalle": "Resuelto por piso."})
+            f["prioridad"] = piso["prioridad"]
+            f["puntaje"], f["traza_puntaje"] = score(f, kb)
+            f["steps"].append({"paso": "Motor de reglas", "resultado": f["prioridad"],
+                               "detalle": f'Piso {piso["id"]} fija {piso["prioridad"]}; no admite crédito por controles.'})
+        elif f["kind"] == "secret":
+            regla = next(r for r in pol["reglas_fijas"] if r["id"] == "REGLA-SECRETO-INACTIVO")
+            f["regla_fija"] = regla["id"]
+            f["prioridad"] = regla["prioridad"]
+            f["puntaje"], f["traza_puntaje"] = score(f, kb)
+            f["steps"].append({"paso": "Mapear", "resultado": "Omitido", "detalle": "Secreto: los controles no compensan, solo rotar o retirar."})
+            f["steps"].append({"paso": "Debatir", "resultado": "Omitido", "detalle": "Sin control candidato."})
+            f["steps"].append({"paso": "Motor de reglas", "resultado": f["prioridad"], "detalle": f'{regla["id"]}: {regla["descripcion"]}.'})
+        else:
+            candidatos = map_controls(f, kb)
+            pts, trace = score(f, kb)
+            f["puntaje"], f["traza_puntaje"] = pts, trace
+            base_p = points_to_priority(pts, kb)
+            if candidatos:
+                result = run_debate(f, candidatos, kb)
+                f["debate"] = result["transcript"]
+                f["creditos"] = result["creditos"]
+                f["acciones_palanca"] = result["acciones"]
+                elegibles = [c for c in result["creditos"] if c["elegible"]]
+                f["steps"].append({"paso": "Debatir", "resultado": ("Crédito: " + ", ".join(c["control"] for c in elegibles)) if elegibles else "Sin crédito",
+                                   "detalle": result["resumen"]})
+            else:
+                elegibles = []
+                f["steps"].append({"paso": "Debatir", "resultado": "Omitido", "detalle": "No hay control candidato: no se debate."})
+            credito = min(max((c["niveles"] for c in elegibles), default=0), pol["credito"]["tope_total_niveles"])
+            f["prioridad"] = _p(_n(base_p) + credito)
+            det = f'Puntaje {pts} ({"; ".join(trace)}) → {base_p}'
+            if credito:
+                det += f'; crédito −{credito} nivel por {elegibles[0]["control"]} (tope {pol["credito"]["tope_total_niveles"]}) → {f["prioridad"]}'
+            if not f["app_id"]:
+                det += "; marcado: requiere onboarding"
+            f["steps"].append({"paso": "Motor de reglas", "resultado": f["prioridad"], "detalle": det})
+            f["prioridad_sin_credito"] = base_p
+
+        f["sla_dias"] = pol["sla_dias"][f["prioridad"]]
+        f["cambio"] = _n(f["prioridad_antes"]) - _n(f["prioridad"])  # >0 sube, <0 baja
+        f["sustento"] = build_rationale(f)
+    return findings
+
+
+def build_rationale(f: dict) -> str:
+    parts = []
+    if f["piso"]:
+        parts.append(f'Piso {f["piso"]} aplicado.')
+    elif f["regla_fija"]:
+        parts.append(f'Regla fija {f["regla_fija"]}.')
+    else:
+        parts.append(f'Contexto: {f["app_id"] or "repo sin onboarding"}, exposición {f["exposicion"]}, tier {f["tier"]}.')
+        eleg = [c for c in f["creditos"] if c["elegible"]]
+        neg = [c for c in f["creditos"] if not c["elegible"]]
+        if eleg:
+            c = eleg[0]
+            parts.append(f'Crédito por {c["control"]}: evidencia {c["evidencia"]}.')
+        for c in neg:
+            parts.append(f'Sin crédito por {c["control"]}: {c["motivo"].rstrip(".")}.')
+        if not f["creditos"] and f["app_id"]:
+            parts.append("Ningún control de la línea base mitiga este CWE en sus rutas.")
+    if f["amenazas"]:
+        parts.append("Amenaza: " + ", ".join(t["id"] for t in f["amenazas"]) + ".")
+    return " ".join(parts)

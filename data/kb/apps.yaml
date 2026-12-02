@@ -1,0 +1,92 @@
+# Modelo de aplicaciones (salida del onboarding AS-IS + threat modeling)
+# Datos ficticios de Contoso Bank — solo para demo.
+schema_version: "0.1"
+apps:
+  - app_id: APP-PAGOS
+    nombre: Transferencias y pagos
+    perfil_riesgo:
+      tier: 1
+      criticidad: alta
+      dato: [personal, financiero]       # Ley 29733
+      regulacion: [SBS-504-2021]
+      exposicion: internet
+    repos: [pagos-api, pagos-worker, pagos-lib-commons]
+    rutas:
+      - id: pagos-api/publica
+        repo: pagos-api
+        tipo: internet
+        capas: [cloudflare, nginxaas, apim, aks]
+      - id: pagos-api/interna
+        repo: pagos-api
+        tipo: east-west
+        origen: pagos-worker
+        capas: [aks]                     # no pasa por Cloudflare ni APIM
+      - id: pagos-worker/interna
+        repo: pagos-worker
+        tipo: east-west
+        capas: [aks]
+    amenazas:
+      - id: TM-PAG-01
+        titulo: Inyección en la API de transferencias
+        cwe: [CWE-89, CWE-502]
+      - id: TM-PAG-02
+        titulo: Acceso a cuentas de terceros (autorización rota)
+        cwe: [CWE-639, CWE-306, CWE-287]
+      - id: TM-PAG-03
+        titulo: Exposición de secretos y material criptográfico
+        cwe: [CWE-327, CWE-798]
+      - id: TM-PAG-04
+        titulo: Componentes con vulnerabilidades conocidas
+        cwe: [CWE-1395]
+  - app_id: APP-ONBOARD
+    nombre: Onboarding digital de clientes
+    perfil_riesgo:
+      tier: 1
+      criticidad: alta
+      dato: [personal]
+      regulacion: [SBS-504-2021]
+      exposicion: internet
+    repos: [onboarding-web, onboarding-api]
+    rutas:
+      - id: onboarding-api/publica
+        repo: onboarding-api
+        tipo: internet
+        capas: [cloudflare, nginxaas, apim, aks]
+      - id: onboarding-web/publica
+        repo: onboarding-web
+        tipo: internet
+        capas: [cloudflare, nginxaas]
+    amenazas:
+      - id: TM-ONB-01
+        titulo: Inyección y deserialización en el alta de clientes
+        cwe: [CWE-89, CWE-502]
+      - id: TM-ONB-02
+        titulo: Secuestro de sesión vía XSS
+        cwe: [CWE-79]
+      - id: TM-ONB-03
+        titulo: Fuerza bruta sobre validación de identidad
+        cwe: [CWE-307]
+      - id: TM-ONB-04
+        titulo: Componentes con vulnerabilidades conocidas
+        cwe: [CWE-1395]
+  - app_id: APP-REPORTES
+    nombre: Reportería interna
+    perfil_riesgo:
+      tier: 3
+      criticidad: baja
+      dato: [agregado]
+      regulacion: []
+      exposicion: interna
+    repos: [reportes-batch]
+    rutas:
+      - id: reportes-batch/interna
+        repo: reportes-batch
+        tipo: interna
+        capas: [aks]
+    amenazas:
+      - id: TM-REP-01
+        titulo: Manipulación de archivos de reporte
+        cwe: [CWE-22, CWE-117]
+      - id: TM-REP-02
+        titulo: Componentes con vulnerabilidades conocidas
+        cwe: [CWE-1395]

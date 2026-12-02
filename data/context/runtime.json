@@ -1,0 +1,3 @@
+{"_fuente": "Simulación de contexto de producción (Defender for Cloud / Perception)",
+ "en_produccion": ["pagos-api", "pagos-worker", "pagos-lib-commons", "onboarding-web", "onboarding-api", "reportes-batch"],
+ "sin_registro": ["legacy-tools"]}

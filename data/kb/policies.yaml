@@ -1,0 +1,50 @@
+# Política de priorización (versionada; NO la aprende el agente)
+schema_version: "0.1"
+version: pol-2026.12-v1
+fecha_corte: 2026-12-02        # "hoy" para evaluar vencimientos en la demo
+
+puntaje_base:                  # severidad GHAS
+  critical: 4
+  high: 3
+  medium: 2
+  low: 1
+
+modificadores:
+  exposicion: {internet: 1, interna: 0, desconocida: 1}   # desconocida = conservador
+  tier: {1: 1, 2: 0, 3: -1, desconocido: 0}
+  epss_alto: {umbral: 0.5, puntos: 1}
+  dependencia_dev: -1
+
+puntaje_a_prioridad:           # puntaje >= umbral
+  P1: 5
+  P2: 4
+  P3: 3
+  P4: -99
+
+prioridad_por_severidad_ghas:  # "antes": lo que se haría solo con la severidad
+  critical: P1
+  high: P2
+  medium: P3
+  low: P4
+
+sla_dias: {P1: 7, P2: 30, P3: 90, P4: 180}
+
+credito:
+  tope_total_niveles: 1        # ningún hallazgo baja más de 1 nivel por controles
+  evidencia_desplegado_max_dias: 30
+  estados_desplegado_validos: [bloqueo, aplicado]
+
+pisos:
+  - id: PISO-KEV-INTERNET
+    descripcion: CVE en CISA KEV y app expuesta a internet
+    prioridad: P1
+  - id: PISO-SECRETO-VALIDO
+    descripcion: Secreto detectado y validado como activo
+    prioridad: P1
+
+reglas_fijas:
+  - id: REGLA-SECRETO-INACTIVO
+    descripcion: Secreto revocado o inactivo — retirar del historial
+    prioridad: P3
+  - id: REGLA-SIN-ONBOARDING
+    descripcion: Repo sin app-id — sin crédito por controles y exposición desconocida

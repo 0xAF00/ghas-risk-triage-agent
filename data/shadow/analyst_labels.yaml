@@ -1,0 +1,21 @@
+# Set de evaluación: prioridad asignada por analistas AppSec SIN ver al agente (ficticio)
+labels:
+  CQ-101: {prioridad: P1, nota: "SQLi en API pública de transferencias"}
+  CQ-102: {prioridad: P2, nota: "WAF probado lo contiene; corregir en sprint"}
+  CQ-103: {prioridad: P2, nota: "WAF en modo registro, no protege"}
+  CQ-104: {prioridad: P1, nota: "Endpoint sin autenticación alcanzable internamente"}
+  CQ-105: {prioridad: P1, nota: "IDOR sobre cuentas"}
+  CQ-106: {prioridad: P1, nota: "Deserialización insegura"}
+  CQ-107: {prioridad: P4, nota: "Batch interno"}
+  CQ-108: {prioridad: P4, nota: "Bajo impacto"}
+  CQ-109: {prioridad: P2, nota: "Cripto débil en librería compartida"}
+  CQ-111: {prioridad: P3, nota: "Herramienta legacy, parece de uso interno",
+           revision: {clasificacion: "Hueco en el KB", detalle: "legacy-tools no tiene app-id; el agente asume exposición desconocida (conservador por diseño). Acción: onboarding del repo."}}
+  CQ-112: {prioridad: P3, nota: "Rate limit en NGINX mitiga"}
+  DB-301: {prioridad: P1, nota: "Log4Shell"}
+  DB-302: {prioridad: P3, nota: "Reportería ahora procesa datos personales de clientes",
+           revision: {clasificacion: "Hueco en el KB", detalle: "El perfil de riesgo de APP-REPORTES dice dato agregado y tier 3; el analista sabe que ya procesa datos personales. Acción: actualizar el perfil."}}
+  DB-303: {prioridad: P4, nota: "Dependencia solo de build, no llega a la imagen",
+           revision: {clasificacion: "Error del agente", detalle: "El ajuste −1 por dependencia de desarrollo es insuficiente: debería verificar si llega a la imagen. Acción: propuesta de política para el Gate."}}
+  SS-401: {prioridad: P1, nota: "Llave activa"}
+  SS-402: {prioridad: P3, nota: "Token revocado"}

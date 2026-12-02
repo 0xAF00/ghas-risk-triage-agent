@@ -1,0 +1,15 @@
+# Patrones de remediación de la línea base Contoso Bank (el "CÓMO" para los crews)
+schema_version: "0.1"
+patrones:
+  CWE-89:   CB-PAT-WEB-07 · Consultas parametrizadas / ORM
+  CWE-79:   CB-PAT-WEB-03 · Encoding de salida + CSP
+  CWE-306:  CB-PAT-API-02 · Autenticación obligatoria en el servicio
+  CWE-287:  CB-PAT-API-02 · Autenticación obligatoria en el servicio
+  CWE-639:  CB-PAT-API-04 · Autorización a nivel de objeto (BOLA)
+  CWE-502:  CB-PAT-API-05 · Deserialización segura con allowlist de tipos
+  CWE-22:   CB-PAT-WEB-11 · Canonicalización y allowlist de rutas
+  CWE-117:  CB-PAT-LOG-02 · Codificación de datos en logs
+  CWE-327:  CB-PAT-CRY-01 · AES-256-GCM vía Vault Transit
+  CWE-307:  CB-PAT-API-09 · Bloqueo progresivo + MFA step-up
+  CWE-798:  CB-PAT-SEC-01 · Rotación inmediata + carga desde Vault
+  CWE-1395: CB-PAT-SCA-01 · Actualizar dependencia a versión corregida
