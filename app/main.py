@@ -6,14 +6,19 @@ from __future__ import annotations
 
 import json
 import os
+from collections import deque
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 from triage.engine import SCENARIOS, diff, run
+from triage.audit import AuditLog, decision_record
 from triage.ingest import parse_sarif_doc
+from triage.kb import load_kb
+from triage.webhook import DeliveryCache, WebhookError, parse_event, verify_signature
+from triage.workitem import ado_patch
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("TRIAGE_DATA", ROOT / "data"))
@@ -22,6 +27,11 @@ MAX_UPLOAD = 1_000_000
 
 app = FastAPI(title="Agente de priorización GHAS — MVP", docs_url="/api/docs", redoc_url=None)
 BASE = run(DATA)
+KB = load_kb(DATA)
+AUDIT = AuditLog(ROOT)
+DELIVERIES = DeliveryCache()
+# Alertas recibidas por webhook: única memoria de la app, efímera y acotada. La fuente de verdad es la auditoría.
+FEED: deque[dict] = deque(maxlen=50)
 
 
 def _page(results: dict) -> str:
@@ -40,7 +50,9 @@ def home() -> str:
 
 @app.get("/healthz")
 def healthz() -> dict:
-    return {"ok": True, "hallazgos": len(BASE["hallazgos"])}
+    return {"ok": True, "hallazgos": len(BASE["hallazgos"]), "webhook": bool(os.environ.get("GITHUB_WEBHOOK_SECRET")),
+            "auditoria": "blob" if os.environ.get("AUDIT_STORAGE_ACCOUNT") else "local",
+            "alertas_webhook": len(FEED)}
 
 
 @app.get("/api/escenarios")
@@ -78,5 +90,54 @@ async def upload_sarif(file: UploadFile = File(...), escenarios: str = "") -> JS
         a["ref"] = f"UP-{i:03d}"
     sel = [s for s in escenarios.split(",") if s in SCENARIOS]
     r = run(DATA, sel, extra_alerts=alerts)
+    r["cambios"] = diff(BASE, r)
+    return JSONResponse(json.loads(json.dumps(r, default=str)))
+
+
+@app.post("/api/webhook/github", status_code=202)
+async def github_webhook(request: Request) -> JSONResponse:
+    """Recibe eventos de GHAS firmados, prioriza la alerta y deja el registro en la auditoría."""
+    body = await request.body()
+    if len(body) > MAX_UPLOAD:
+        raise HTTPException(413, "Payload demasiado grande")
+    event = request.headers.get("X-GitHub-Event", "")
+    delivery = request.headers.get("X-GitHub-Delivery")
+    try:
+        verify_signature(os.environ.get("GITHUB_WEBHOOK_SECRET"), body, request.headers.get("X-Hub-Signature-256"))
+        if event == "ping":
+            return JSONResponse({"ok": True, "evento": "ping"}, status_code=200)
+        if DELIVERIES.seen(delivery):
+            return JSONResponse({"ok": True, "ignorado": "entrega repetida"}, status_code=200)
+        try:
+            payload = json.loads(body)
+        except ValueError as exc:
+            raise WebhookError(400, "JSON inválido") from exc
+        alert = parse_event(event, payload, KB)
+    except WebhookError as e:
+        raise HTTPException(e.status, e.detail) from e
+    if alert is None:
+        return JSONResponse({"ok": True, "ignorado": f"acción {str(payload.get('action'))[:40]} no abre alerta"}, status_code=200)
+
+    r = run(DATA, extra_alerts=[*[x["alerta"] for x in FEED if x["alerta"]["ref"] != alert["ref"]], alert])
+    finding = next(f for f in r["hallazgos"] if alert["ref"] in f["refs"])
+    rec = AUDIT.write(decision_record(finding, alert, r["meta"]["politica"], delivery))
+    item = {"alerta": alert, "hallazgo": finding["id"], "prioridad": finding["prioridad"],
+            "prioridad_ghas": finding["prioridad_antes"], "sla_dias": finding["sla_dias"],
+            "sustento": finding["sustento"], "auditoria_hash": rec["hash"],
+            "work_item_ado": ado_patch(finding, alert.get("html_url"))}
+    FEED.appendleft(item)
+    return JSONResponse(json.loads(json.dumps(item, default=str)), status_code=202)
+
+
+@app.get("/api/webhook/feed")
+def webhook_feed() -> dict:
+    return {"auditoria": AUDIT.where(), "alertas": [
+        {k: v for k, v in x.items() if k != "work_item_ado"} for x in FEED]}
+
+
+@app.get("/api/webhook/results")
+def webhook_results() -> JSONResponse:
+    """Línea base + todas las alertas recibidas por webhook, con los cambios frente a la base."""
+    r = run(DATA, extra_alerts=[x["alerta"] for x in FEED])
     r["cambios"] = diff(BASE, r)
     return JSONResponse(json.loads(json.dumps(r, default=str)))

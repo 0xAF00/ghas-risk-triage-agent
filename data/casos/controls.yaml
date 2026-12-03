@@ -1,0 +1,53 @@
+# Controles de los casos 2025-2026 (declarado / desplegado / efectivo). Ficticios, con controles reales del mercado.
+schema_version: "0.1"
+controls:
+  - id: CB-CF-RSC-01
+    nombre: Regla administrada de Cloudflare WAF contra React2Shell
+    capa: cloudflare
+    cwe: [CWE-502]
+    efecto: reduce
+    max_credito: 1
+    aplica_a_rutas: [bm-web/publica]
+    desplegado: {estado: bloqueo, verificado: 2026-11-30, fuente: colector-cloudflare}
+    efectivo: {prueba: purple-rsc-flight-v1, resultado: bloqueado, fecha: 2026-11-21, vence: 2027-02-19}
+    patron_remediacion: CB-PAT-SCA-01 (actualizar react-server-dom-* / next)
+
+  - id: CB-CF-NEXTMW-01
+    nombre: Regla Cloudflare que descarta la cabecera x-middleware-subrequest
+    capa: cloudflare
+    cwe: [CWE-285, CWE-863]
+    efecto: reduce
+    max_credito: 1
+    aplica_a_rutas: [bm-web/publica]
+    desplegado: {estado: registro, verificado: 2026-11-29, fuente: colector-cloudflare}
+    efectivo: {prueba: purple-nextmw-bypass-v1, resultado: detectado-no-bloqueado, fecha: 2026-11-20, vence: 2027-02-18}
+    patron_remediacion: CB-PAT-SCA-01 (actualizar next ≥ 15.2.3) + autorización también en el servicio
+
+  - id: CB-APIM-SOAP-01
+    nombre: validate-content SOAP contra el WSDL en APIM interno
+    capa: apim-interno
+    cwe: [CWE-470, CWE-502, CWE-20]
+    efecto: reduce
+    max_credito: 1
+    aplica_a_rutas: [core-ws-adapter/apim]
+    desplegado: {estado: aplicado, verificado: 2026-11-28, fuente: export-policies-apim}
+    efectivo: {prueba: purple-soap-fault-v1, resultado: bloqueado, fecha: 2026-07-15, vence: 2026-10-13}
+    patron_remediacion: CB-PAT-API-05 (migrar de Axis 1.x o aplicar el commit 41f3b4e)
+
+  - id: CB-PE-DATALAKE-01
+    nombre: Ingesta solo por Private Endpoint + verificación de firma del archivo antes de parsear
+    capa: private-endpoint
+    cwe: [CWE-502]
+    efecto: reduce
+    max_credito: 1
+    aplica_a_rutas: [concilia-batch/datalake]
+    desplegado: {estado: aplicado, verificado: 2026-11-30, fuente: azure-resource-graph (publicNetworkAccess=Disabled)}
+    efectivo: {prueba: purple-parquet-unsigned-v1, resultado: bloqueado, fecha: 2026-11-24, vence: 2027-02-22}
+    patron_remediacion: CB-PAT-SCA-01 (parquet-avro ≥ 1.15.1)
+
+# Estado de CB-AKS-NETPOL-01 (deny east-west por defecto) en las apps nuevas, según la API de Kubernetes.
+netpol:
+  APP-BMOVIL: {estado: aplicado, verificado: 2026-11-30, fuente: api-kubernetes}
+  APP-CORE: {estado: aplicado, verificado: 2026-11-30, fuente: api-kubernetes}
+  APP-CONCILIA: {estado: aplicado, verificado: 2026-11-30, fuente: api-kubernetes}
+  APP-INTRANET: {estado: ausente, verificado: 2026-11-30, fuente: api-kubernetes}

@@ -1,0 +1,9 @@
+# Supuestos EXPLÍCITOS para estimar el impacto (no son datos medidos). Ajustar con datos del banco en el piloto.
+schema_version: "0.1"
+supuestos:
+  horas_remediacion:            # esfuerzo promedio de un crew para corregir y desplegar
+    dependency: 8
+    code: 12
+    secret: 4
+  costo_hora_usd: 30            # costo cargado de una hora de desarrollador (referencial)
+  fuente: "Estimación del equipo AppSec para la demo; reemplazar por la mediana real de ADO en el piloto."

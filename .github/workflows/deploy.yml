@@ -1,0 +1,107 @@
+name: deploy
+# Despliega el MVP en Azure sin secretos: GitHub Actions obtiene un token de Entra ID por federación OIDC
+# (identidad id-ghastri-deployer, roles acotados al grupo de recursos). Ver deploy/bootstrap-oidc.sh.
+on:
+  push:
+    branches: [main]
+    paths:
+      - infra/**
+      - app/**
+      - triage/**
+      - web/**
+      - data/**
+      - Dockerfile
+      - requirements.txt
+      - .github/workflows/deploy.yml
+  workflow_dispatch:
+    inputs:
+      my_ip:
+        description: "IPv4 permitida (vacío = demo abierta a internet; el webhook siempre exige HMAC)"
+        required: false
+        default: ""
+
+permissions:
+  id-token: write   # solo para pedir el token OIDC
+  contents: read
+
+concurrency:
+  group: deploy-azure
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: azure-demo   # la federación solo confía en este entorno; puede exigir tu aprobación
+    env:
+      RG: rg-appsec-ghas-triage-mvp
+      LOCATION: eastus2
+      PREFIX: ghastri
+      MY_IP: ${{ inputs.my_ip }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pruebas antes de desplegar
+        run: pip install -r requirements-dev.txt && python -m pytest -q tests
+
+      - name: Iniciar sesión en Azure (OIDC, sin secretos)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Parámetros
+        id: p
+        run: |
+          set -euo pipefail
+          HOOKS=$(curl -fsS https://api.github.com/meta | jq -c '[.hooks[] | select(contains(":") | not)]')
+          # WORM solo se crea la primera vez (no se reescribe la política existente).
+          if [ "$(az storage account list -g "$RG" --query 'length(@)' -o tsv)" = "0" ]; then WORM=true; else WORM=false; fi
+          # El secreto HMAC solo se genera si aún no hay Key Vault; si existe, no se toca (el pipeline no lo conoce).
+          SECRET=""
+          if [ "$(az keyvault list -g "$RG" --query 'length(@)' -o tsv)" = "0" ]; then
+            SECRET=$(openssl rand -hex 32); echo "::add-mask::$SECRET"
+            echo "Secreto HMAC nuevo guardado en Key Vault: léelo desde el portal para configurar el webhook." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          jq -n --arg loc "$LOCATION" --arg prefix "$PREFIX" --arg ip "$MY_IP" --argjson hooks "$HOOKS" \
+                --argjson worm "$WORM" --arg secret "$SECRET" \
+            '{location:$loc, prefix:$prefix, myIp:$ip, githubHookCidrs:$hooks, configureWorm:$worm, webhookSecret:$secret}' \
+            > "$RUNNER_TEMP/base.json"
+
+      - name: 1/3 Infraestructura base
+        run: |
+          jq '. + {deployApp:false, image:"ghas-triage:latest"} | with_entries(.value = {value: .value})
+              | {"$schema":"https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#", contentVersion:"1.0.0.0", parameters: .}' \
+            "$RUNNER_TEMP/base.json" > "$RUNNER_TEMP/p1.json"
+          az deployment group create -g "$RG" -n ghas-triage-false -f infra/main.bicep -p "@$RUNNER_TEMP/p1.json" -o none
+
+      - name: 2/3 Imagen en ACR (build remoto)
+        run: |
+          ACR=$(az deployment group show -g "$RG" -n ghas-triage-false --query properties.outputs.acrName.value -o tsv)
+          echo "TAG=ghas-triage:${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          az acr build -r "$ACR" -t "ghas-triage:${GITHUB_SHA::7}" . --only-show-errors
+
+      - name: 3/3 Container App
+        run: |
+          jq --arg tag "$TAG" '. + {deployApp:true, configureWorm:false, image:$tag} | with_entries(.value = {value: .value})
+              | {"$schema":"https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#", contentVersion:"1.0.0.0", parameters: .}' \
+            "$RUNNER_TEMP/base.json" > "$RUNNER_TEMP/p2.json"
+          az deployment group create -g "$RG" -n ghas-triage-true -f infra/main.bicep -p "@$RUNNER_TEMP/p2.json" -o none
+          rm -f "$RUNNER_TEMP"/p*.json "$RUNNER_TEMP/base.json"
+
+      - name: Verificar
+        run: |
+          FQDN=$(az deployment group show -g "$RG" -n ghas-triage-true --query properties.outputs.fqdn.value -o tsv)
+          {
+            echo "### Demo desplegada ($TAG)"
+            echo "- Demo: https://$FQDN"
+            echo "- Webhook: https://$FQDN/api/webhook/github"
+            echo "- Acceso: ${MY_IP:-abierto a internet (datos ficticios; webhook con HMAC)}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$MY_IP" ]; then
+            for i in 1 2 3 4 5 6 7 8 9 10; do curl -fsS "https://$FQDN/healthz" && exit 0; sleep 15; done
+            echo "La app no respondió /healthz"; exit 1
+          fi

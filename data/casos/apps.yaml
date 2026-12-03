@@ -1,0 +1,107 @@
+# Casos 2025-2026: apps ficticias de Contoso Bank (onboarding + threat model) para la demo de valor.
+# Se cargan en memoria solo con el escenario "casos_2025_2026"; no cambian la línea base.
+schema_version: "0.1"
+apps:
+  - app_id: APP-BMOVIL
+    nombre: Banca móvil y web (BFF)
+    perfil_riesgo:
+      tier: 1
+      criticidad: alta
+      dato: [personal, financiero]       # Ley 29733
+      regulacion: [SBS-504-2021]
+      exposicion: internet
+    repos: [bm-web, bm-bff]
+    rutas:
+      - id: bm-web/publica
+        repo: bm-web
+        tipo: internet
+        capas: [cloudflare, nginxaas]    # Next.js con Server Components
+      - id: bm-bff/publica
+        repo: bm-bff
+        tipo: internet
+        capas: [cloudflare, nginxaas, apim, aks]
+    amenazas:
+      - id: TM-BM-01
+        titulo: Ejecución remota en el front web (Server Components)
+        cwe: [CWE-502]
+      - id: TM-BM-02
+        titulo: Saltar la autorización del middleware y entrar a cuentas
+        cwe: [CWE-285, CWE-863]
+      - id: TM-BM-03
+        titulo: SSRF desde el BFF hacia servicios internos con su token de servicio
+        cwe: [CWE-918]
+      - id: TM-BM-04
+        titulo: Falsificar la traza de operaciones (auditoría SBS)
+        cwe: [CWE-117]
+
+  - app_id: APP-CORE
+    nombre: Integración con el core bancario
+    perfil_riesgo:
+      tier: 1
+      criticidad: alta
+      dato: [personal, financiero]
+      regulacion: [SBS-504-2021]
+      exposicion: interna                # sin ruta desde internet
+    repos: [core-ws-adapter, core-mq]
+    rutas:
+      - id: core-ws-adapter/apim
+        repo: core-ws-adapter
+        tipo: interna
+        capas: [apim-interno, aks]       # SOAP (Axis 1.4) publicado solo en APIM interno
+      - id: core-ws-adapter/east-west
+        repo: core-ws-adapter
+        tipo: east-west
+        origen: bm-bff
+        capas: [aks]                     # no pasa por APIM
+      - id: core-mq/interna
+        repo: core-mq
+        tipo: interna
+        capas: [aks]                     # broker ActiveMQ embebido; consola Jolokia en la red del clúster
+    amenazas:
+      - id: TM-CORE-01
+        titulo: Ejecución remota en el adaptador SOAP del core
+        cwe: [CWE-470, CWE-502]
+      - id: TM-CORE-02
+        titulo: Inyección de código en el broker de mensajes de operaciones
+        cwe: [CWE-20, CWE-94]
+
+  - app_id: APP-CONCILIA
+    nombre: Conciliación batch de transacciones
+    perfil_riesgo:
+      tier: 2
+      criticidad: media
+      dato: [financiero]
+      regulacion: [SBS-504-2021]
+      exposicion: interna
+    repos: [concilia-batch]
+    rutas:
+      - id: concilia-batch/datalake
+        repo: concilia-batch
+        tipo: interna
+        capas: [private-endpoint, aks-job] # lee Parquet del Data Lake solo por Private Endpoint
+    amenazas:
+      - id: TM-CON-01
+        titulo: Archivo de conciliación manipulado ejecuta código al parsearse
+        cwe: [CWE-502]
+      - id: TM-CON-02
+        titulo: Caída del batch por respuesta sobredimensionada
+        cwe: [CWE-770]
+
+  - app_id: APP-INTRANET
+    nombre: Portal de colaboradores
+    perfil_riesgo:
+      tier: 2
+      criticidad: media
+      dato: [interno]
+      regulacion: []
+      exposicion: interna                # solo red corporativa / VPN con Entra ID
+    repos: [portal-colaboradores]
+    rutas:
+      - id: portal-colaboradores/interna
+        repo: portal-colaboradores
+        tipo: interna
+        capas: [vpn, entra-id, aks]
+    amenazas:
+      - id: TM-INT-01
+        titulo: Escalamiento de privilegios de un colaborador autenticado
+        cwe: [CWE-284]
