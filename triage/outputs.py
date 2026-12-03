@@ -67,6 +67,36 @@ def app_summary(findings: list[dict], kb: dict) -> list[dict]:
     return sorted(out, key=lambda a: -a["indice_riesgo"])
 
 
+def impact(findings: list[dict], kb: dict) -> dict | None:
+    """Indicadores de impacto. Los conteos y días salen de la política; horas y costo son SUPUESTOS de impacto.yaml."""
+    sup = kb.get("impacto")
+    if not sup:
+        return None
+    sla = kb["policies"]["sla_dias"]
+    horas = lambda f: sup["horas_remediacion"].get(f["kind"], 8)
+    urg = ("P1", "P2")
+    subestimados = [f for f in findings if f["prioridad"] == "P1" and f["prioridad_antes"] != "P1"]
+    salen = [f for f in findings if f["prioridad_antes"] in urg and f["prioridad"] not in urg]
+    entran = [f for f in findings if f["cambio"] > 0]
+    dias = sum(sla[f["prioridad_antes"]] - sla[f["prioridad"]] for f in entran)
+    h_salen = sum(horas(f) for f in salen)
+    h_entran = sum(horas(f) for f in entran)
+    return {
+        "p1_subestimados": [{"id": f["id"], "de": f["prioridad_antes"], "cve": f.get("cve"), "app": f["app_id"]} for f in subestimados],
+        "urgentes_antes": sum(1 for f in findings if f["prioridad_antes"] in urg),
+        "urgentes_despues": sum(1 for f in findings if f["prioridad"] in urg),
+        "ruido_fuera_de_ventana_urgente": [f["id"] for f in salen],
+        "horas_liberadas": h_salen,
+        "horas_reasignadas_a_riesgo_real": h_entran,
+        "horas_redirigidas": h_salen + h_entran,
+        "costo_redirigido_usd": (h_salen + h_entran) * sup["costo_hora_usd"],
+        "dias_exposicion_evitados": dias,
+        "mttr_objetivo_subestimados": {"sin_contexto": round(sum(sla[f["prioridad_antes"]] for f in subestimados) / len(subestimados)) if subestimados else None,
+                                       "con_contexto": sla["P1"] if subestimados else None},
+        "supuestos": sup,
+    }
+
+
 def build_results(alerts: list[dict], findings: list[dict], kb: dict, data_dir: Path, modo: str) -> dict:
     pol = kb["policies"]
     before = {p: sum(1 for f in findings if f["prioridad_antes"] == p) for p in PRIO}
@@ -89,6 +119,7 @@ def build_results(alerts: list[dict], findings: list[dict], kb: dict, data_dir: 
         },
         "apps": app_summary(findings, kb),
         "palanca": leverage(findings, kb),
+        "impacto": impact(findings, kb),
         "sombra": shadow_metrics(findings, data_dir / "shadow" / "analyst_labels.yaml"),
         "hallazgos": findings,
     }

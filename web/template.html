@@ -112,6 +112,23 @@ button:focus-visible,tr:focus-visible,.row:focus-visible{outline:3px solid var(-
 </section>
 
 <style>
+.imp{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
+.imp .panel{padding:16px}
+.imp b{display:block;font:700 clamp(28px,3.4vw,38px)/1.1 "Red Hat Display",sans-serif}
+.imp span{color:var(--mute);font-size:14px;display:block;margin-top:4px}
+.imp .est b{color:var(--mute)}
+.supu{font-size:13px;color:var(--mute);margin-top:10px}
+</style>
+<section class="band" style="padding-top:8px" id="impacto">
+ <div class="wrap">
+  <h2>Impacto: sin contexto vs. con contexto</h2>
+  <p class="lead">Conteos y días salen de la política (SLA P1 7, P2 30, P3 90, P4 180 días). Horas y costo son supuestos explícitos, marcados con *.</p>
+  <div class="imp" id="imp"></div>
+  <p class="supu" id="supu"></p>
+ </div>
+</section>
+
+<style>
 .lev{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
 .lev .panel{padding:16px}
 .lev h3{font-size:18px;margin-bottom:8px}
@@ -212,6 +229,9 @@ const SCN = {
   apim_schema_reprueba: 'Repetir la prueba purple de esquema en APIM',
   mas_90_dias: 'Adelantar 90 días sin volver a verificar controles',
   log4j_reportes: 'Llega Log4Shell en reportes-batch (app interna)',
+  casos_2025_2026: 'Cargar 9 casos reales 2025-2026 (banca móvil, core, batch, intranet)',
+  cf_nextmw_bloqueo: 'Casos 2025-26: regla Cloudflare de Next.js a bloqueo y probada',
+  apim_soap_reprueba: 'Casos 2025-26: repetir la prueba purple SOAP en APIM interno',
 };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pn = p => +String(p).slice(1);
@@ -276,6 +296,21 @@ const render = res => {
   ].map(([v, l]) => `<div class="metric"><div class="big">${esc(v)}</div><span>${esc(l)}</span></div>`).join('');
   const srt = [...s.filas].sort((a, b) => a.coincide - b.coincide);
   $('srows').innerHTML = srt.map(r => `<tr tabindex="0" data-id="${esc(r.id)}"><td data-l="ID" class="nw"><b>${esc(r.id)}</b></td><td data-l="Agente">${pill(r.agente)}</td><td data-l="Analista">${pill(r.analista)}</td><td data-l="Revisión">${r.coincide ? '<span class="tag">Coincide</span>' : `<b>${esc(r.revision ? r.revision.clasificacion : 'Pendiente')}</b> <span class="why">${esc(r.direccion)}. ${esc(r.revision ? r.revision.detalle : '')}</span>`}</td></tr>`).join('');
+  const I = R.impacto;
+  $('impacto').hidden = !I;
+  if (I) {
+    const sub = I.p1_subestimados;
+    $('imp').innerHTML = [
+      [sub.length, `P1 reales que la severidad dejaba en P2 o menos: ${sub.map(x => x.id + (x.cve ? ' (' + x.cve + ')' : '')).join(', ') || '—'}`],
+      [`${I.mttr_objetivo_subestimados.sin_contexto ?? '—'}→${I.mttr_objetivo_subestimados.con_contexto ?? '—'} d`, 'plazo objetivo para esos P1: SLA sin contexto → con contexto'],
+      [I.dias_exposicion_evitados, 'días de exposición evitados (suma de SLA recortados en los que suben)'],
+      [`${I.urgentes_antes}→${I.urgentes_despues}`, 'carga urgente P1+P2: sin contexto → con contexto'],
+      [I.ruido_fuera_de_ventana_urgente.length, `hallazgos que salen de la ventana urgente con sustento: ${I.ruido_fuera_de_ventana_urgente.join(', ') || '—'}`],
+      [`${I.horas_redirigidas} h*`, `horas redirigidas*: ${I.horas_liberadas} h liberadas + ${I.horas_reasignadas_a_riesgo_real} h hacia riesgo real (≈ USD ${I.costo_redirigido_usd.toLocaleString('es-PE')}*)`, true],
+    ].map(([v, l, e]) => `<div class="panel${e ? ' est' : ''}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+    const S = I.supuestos;
+    $('supu').textContent = `* Supuestos: ${Object.entries(S.horas_remediacion).map(([k, v]) => `${v} h por ${({dependency: 'dependencia', code: 'código', secret: 'secreto'})[k] || k}`).join(', ')}; USD ${S.costo_hora_usd} por hora. ${S.fuente}`;
+  }
   const ch = R.cambios || [];
   $('chg').innerHTML = LIVE && (ch.length || (R.meta.escenarios || []).length) ? (ch.length ? `<b>Cambios frente a la línea base:</b><ul>${ch.map(c => `<li><button class="btn" type="button" data-id="${esc(c.id)}" style="min-height:0;padding:2px 8px">${esc(c.id)}</button> ${c.nuevo ? 'nuevo → ' + pill(c.a) : pill(c.de) + ' → ' + pill(c.a)} ${esc(F[c.id] ? F[c.id].title : '')}</li>`).join('')}</ul>` : '<b>Sin cambios de prioridad frente a la línea base.</b>') : '';
   drawTabs();

@@ -188,7 +188,12 @@ def process(findings: list[dict], kb: dict) -> list[dict]:
         f["regla_fija"] = None
 
         if piso:
-            f["steps"].append({"paso": "Mapear", "resultado": "Omitido", "detalle": "Resuelto por piso."})
+            ruta_ids = {r["id"] for r in f["rutas"]}
+            ignorados = [c["id"] for c in kb["controls"].values()
+                         if f["cwe"] in (c.get("cwe") or []) and c.get("efecto") == "reduce"
+                         and ruta_ids & set(c.get("aplica_a_rutas") or [])]
+            f["steps"].append({"paso": "Mapear", "resultado": "Omitido", "detalle": "Resuelto por piso."
+                               + (f' Existe {", ".join(ignorados)} en su ruta, pero el piso no admite crédito.' if ignorados else "")})
             f["steps"].append({"paso": "Debatir", "resultado": "Omitido", "detalle": "Resuelto por piso."})
             f["prioridad"] = piso["prioridad"]
             f["puntaje"], f["traza_puntaje"] = score(f, kb)
