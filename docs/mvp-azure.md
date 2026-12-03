@@ -42,7 +42,10 @@ entregas repetidas en memoria; `triage-agent`, `scoring-engine` y `publisher` co
 - **Auditoría:** cada decisión queda en un append blob diario con `hash_previo`/`hash`; `verify_chain`
   detecta alteraciones. La política WORM queda **sin bloquear** (1 día) para poder borrar la demo; en
   producción se bloquea con la retención que exija la SBS.
-- **Red:** restricción de IP en el ingreso. Sin Private Endpoints por costo (ver "Brechas").
+- **Red:** restricción de IP en el ingreso (IP del equipo + rangos de webhooks de GitHub). Desplegando sin IP el
+  ingreso queda abierto (útil para probar desde el móvil con datos ficticios); el webhook sigue exigiendo HMAC.
+  Para abrir una demo ya desplegada: `az containerapp ingress access-restriction remove -n ca-ghastri-agent
+  -g rg-appsec-ghas-triage-mvp --rule-name <regla>` por cada regla. Sin Private Endpoints por costo.
 
 ## Costo estimado (eastus2, precios de lista)
 

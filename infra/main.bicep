@@ -20,7 +20,7 @@ param prefix string = 'ghastri'
 @minLength(32)
 param webhookSecret string
 
-@description('IP pública (IPv4) autorizada a abrir la demo. Vacío = sin restricción por IP (no recomendado).')
+@description('IP pública (IPv4) autorizada a abrir la demo. Vacío = ingreso abierto a internet (solo con datos ficticios; el webhook sigue exigiendo HMAC).')
 param myIp string = ''
 
 @description('Rangos IPv4 de los webhooks de GitHub (hooks de https://api.github.com/meta).')
@@ -213,7 +213,8 @@ resource envDiag 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
 
 var myIpRules = empty(myIp) ? [] : [ { name: 'demo-equipo', ipAddressRange: '${myIp}/32', action: 'Allow' } ]
 var githubRules = [for (cidr, i) in githubHookCidrs: { name: 'github-hooks-${i}', ipAddressRange: cidr, action: 'Allow' }]
-var ipRules = concat(myIpRules, githubRules)
+// Sin IP no se aplica ninguna regla: con al menos una regla Allow, todo lo demás queda denegado.
+var ipRules = empty(myIp) ? [] : concat(myIpRules, githubRules)
 
 // ---------------------------------------------------------------- Agente (triage + publisher en un contenedor para el MVP)
 resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
