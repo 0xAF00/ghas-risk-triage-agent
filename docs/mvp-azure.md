@@ -77,6 +77,10 @@ El script pide confirmación, genera el secreto HMAC en `deploy/.webhook-secret`
 la base, construye la imagen en ACR y crea la Container App. Al final imprime la URL y cómo configurar el
 webhook. PowerShell: `.\deploy\deploy.ps1 -MyIp <tu-ip> -Subscription <id>`.
 
+Si el tenant exige MFA para crear recursos (`AADSTS50076`), iniciar sesión por navegador:
+`az config set core.enable_broker_on_windows=false` y `az login --tenant <tenant-id>` (en Windows, el selector de
+cuentas WAM puede no satisfacer el desafío de MFA).
+
 Si la suscripción tiene ACR Tasks deshabilitado (`TasksOperationsNotAllowed`), construir localmente y subir
 con identidad de Entra ID: `az acr login -n <acr>; docker build -t <acr>.azurecr.io/ghas-triage:v1 .;
 docker push ...` y repetir la fase 3 con esa imagen.

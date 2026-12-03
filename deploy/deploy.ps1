@@ -53,6 +53,7 @@ try {
   $acr = Out "ghas-triage-false" "acrName"
   $tag = "ghas-triage:" + (git rev-parse --short HEAD)
   Write-Host "2/3 Construyendo $tag en $acr…"
+  $env:PYTHONIOENCODING = "utf-8"  # evita UnicodeEncodeError (cp1252) de az al mostrar el log del build
   az acr build -r $acr -t $tag . --only-show-errors
   if ($LASTEXITCODE) { throw "Falló az acr build (si es TasksOperationsNotAllowed, ver docs/mvp-azure.md)" }
   Write-Host "3/3 Container App…"
