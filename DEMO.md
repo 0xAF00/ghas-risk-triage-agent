@@ -16,6 +16,15 @@
    `samples/webhook-code-scanning.json` firmado, ver `docs/mvp-azure.md`) → pulsar *Alertas recibidas por webhook*:
    el SSRF llega como P1 con su sustento. Mostrar `/api/webhook/feed` y el append blob de auditoría con su hash.
    "Firmado, sin claves, y cada decisión queda en WORM."
+4c. **Casos reales 2025-2026 (2 min).** Marcar *Cargar 9 casos reales 2025-2026*. Detalle y fuentes en
+   `docs/casos-2025-2026.md`. Mostrar el panel *Impacto* y tres expedientes:
+   - CX-505 ActiveMQ (CVE-2026-34197, KEV, EPSS 98%) en el core: GHAS dice *high* → P2; el agente P1 (7 días).
+   - CX-507 Parquet (CVE-2025-30065, crítica) en el batch de conciliación: P1 → P3, sin ruta a internet y con
+     Private Endpoint + firma probados. "Libera al crew para lo que sí está expuesto."
+   - CX-502 Next.js (CVE-2025-29927): la regla de Cloudflare está en *registro* → sin crédito. Marcar
+     *regla Cloudflare a bloqueo y probada* → baja a P2 (tope de un nivel). Igual con CX-506 Axis y la prueba SOAP
+     vencida: al repetirla, el atacante plantea la ruta east-west y la NetworkPolicy de APP-CORE la refuta.
+   - CX-501 React2Shell: KEV + internet = P1 por piso, aunque el WAF esté en bloqueo y probado.
 5. **Qué arreglar primero (30 s).** Acciones que desbloquean más créditos: insumo directo para el backlog purple.
 6. **Modo sombra (1 min).** 81% de coincidencia exacta, 0 bajadas incorrectas en P1/P2. Los 3 desacuerdos
    están clasificados: 2 son huecos del KB, 1 es una regla a mejorar. Por eso el piloto empieza en sombra.

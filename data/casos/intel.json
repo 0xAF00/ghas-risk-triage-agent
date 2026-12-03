@@ -1,0 +1,10 @@
+{"_fuente": "CISA KEV (catálogo 2026.11.30, espejo cisagov/kev-data) y FIRST EPSS (api.first.org, 2026-12-02). Severidad y CWE: GitHub Advisory Database vía OSV.",
+ "kev": {"CVE-2025-55182": "2025-12-05", "CVE-2026-34197": "2026-04-16", "CVE-2026-90436": "2026-11-18"},
+ "epss": {"CVE-2025-55182": 0.9973, "CVE-2025-29927": 0.9923, "CVE-2025-27152": 0.0079, "CVE-2026-34197": 0.9826,
+          "CVE-2026-90436": 0.6022, "CVE-2025-30065": 0.4360, "CVE-2025-58754": 0.0120, "CVE-2025-48734": 0.0222},
+ "patrones": {"CWE-285": "CB-PAT-API-02 · Autorización en el servicio, no solo en el middleware",
+              "CWE-918": "CB-PAT-API-12 · Allowlist de destinos + egreso por Azure Firewall",
+              "CWE-470": "CB-PAT-API-05 · Migrar de Axis 1.x (EOL) o aplicar el parche 41f3b4e",
+              "CWE-20": "CB-PAT-SCA-01 · Actualizar ActiveMQ (5.19.5 / 6.2.3) y cerrar Jolokia",
+              "CWE-770": "CB-PAT-SCA-01 · Actualizar axios ≥ 1.12.0 y limitar maxContentLength",
+              "CWE-284": "CB-PAT-SCA-01 · Actualizar commons-beanutils ≥ 1.11.0"}}
