@@ -33,6 +33,9 @@ Requisitos: Azure CLI con sesión (`az login`) y permiso para crear un grupo de 
 4. Verificar `https://<fqdn>/healthz` y configurar el webhook en el repo de laboratorio.
 5. Después de la reunión: `./deploy/teardown.sh` (quita la política WORM sin bloquear, borra el grupo y purga el Key Vault).
 
+Sin PC: `.github/workflows/deploy.yml` despliega por OIDC (entorno `azure-demo`, con aprobación) tras correr una
+vez `deploy/bootstrap-oidc.sh` en Cloud Shell. No agregar secretos de Azure al repo.
+
 Si la suscripción tiene políticas que bloquean ingress público, ACR Tasks o la asignación de roles, no forzar:
 reportar la política que bloquea y proponer alternativas (otra suscripción de sandbox, o ingress interno + VPN).
 

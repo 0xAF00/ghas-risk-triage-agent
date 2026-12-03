@@ -15,10 +15,9 @@ param location string = resourceGroup().location
 @maxLength(8)
 param prefix string = 'ghastri'
 
-@description('Secreto HMAC compartido con el webhook de GitHub.')
+@description('Secreto HMAC compartido con el webhook de GitHub. Vacío = no tocar el secreto que ya está en Key Vault (lo usa el pipeline, que nunca lo conoce).')
 @secure()
-@minLength(32)
-param webhookSecret string
+param webhookSecret string = ''
 
 @description('IP pública (IPv4) autorizada a abrir la demo. Vacío = ingreso abierto a internet (solo con datos ficticios; el webhook sigue exigiendo HMAC).')
 param myIp string = ''
@@ -124,7 +123,7 @@ resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
   }
 }
 
-resource hookSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+resource hookSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (!empty(webhookSecret)) {
   parent: kv
   name: 'github-webhook-secret'
   properties: {
@@ -225,7 +224,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
     type: 'UserAssigned'
     userAssignedIdentities: { '${uami.id}': {} }
   }
-  dependsOn: [ acrPull, kvRead, auditWrite, envDiag ]
+  dependsOn: [ acrPull, kvRead, auditWrite, envDiag, hookSecret ]
   properties: {
     managedEnvironmentId: env.id
     configuration: {
@@ -239,7 +238,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
       }
       registries: [ { server: acr.properties.loginServer, identity: uami.id } ]
       secrets: [
-        { name: 'github-webhook-secret', keyVaultUrl: hookSecret.properties.secretUri, identity: uami.id }
+        { name: 'github-webhook-secret', keyVaultUrl: '${kv.properties.vaultUri}secrets/github-webhook-secret', identity: uami.id } // sin versión: toma la vigente
       ]
     }
     template: {

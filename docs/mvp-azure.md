@@ -88,6 +88,30 @@ Si la suscripción tiene ACR Tasks deshabilitado (`TasksOperationsNotAllowed`), 
 con identidad de Entra ID: `az acr login -n <acr>; docker build -t <acr>.azurecr.io/ghas-triage:v1 .;
 docker push ...` y repetir la fase 3 con esa imagen.
 
+## Desplegar desde GitHub Actions (sin PC y sin secretos)
+
+`.github/workflows/deploy.yml` despliega al hacer merge a `main` (si cambian app, datos, infra o Dockerfile) o a mano
+con *Run workflow*. Se autentica en Azure por federación OIDC con la identidad `id-ghastri-deployer`, que solo tiene:
+
+- `Contributor` sobre el grupo del MVP.
+- `Role Based Access Control Administrator` sobre el grupo, con condición ABAC: solo asigna AcrPull, Key Vault
+  Secrets User y Storage Blob Data Contributor, y solo a la identidad de la app.
+- Una credencial federada que confía únicamente en el entorno `azure-demo` del repo, que exige tu aprobación y
+  solo acepta la rama `main`.
+
+El pipeline no conoce el secreto HMAC: si el Key Vault ya existe, el Bicep no lo toca. Sin `my_ip`, la demo queda
+abierta a internet (datos ficticios); con `my_ip`, restringida a esa IP y a los webhooks de GitHub.
+
+Arranque único (una vez, desde Azure Cloud Shell en bash, sirve desde el móvil):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/0xAF00/ghas-risk-triage-agent/main/deploy/bootstrap-oidc.sh -o b.sh && bash b.sh
+```
+
+El script crea la identidad, la federación y los roles, abre la demo, y con `gh` (inicio de sesión por código en
+el navegador) guarda `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` y `AZURE_SUBSCRIPTION_ID` como variables del repo y crea
+el entorno `azure-demo`. Ninguno de los tres valores es un secreto.
+
 ## Probar el webhook sin esperar a GHAS
 
 ```bash
