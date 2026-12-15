@@ -79,3 +79,12 @@ def test_perception_real_que_ve_exposicion_bloquea(monkeypatch):
     monkeypatch.setattr(kbmod, "load_perception", real)
     f = _hallazgo(_checkov())
     assert f["regla_rebaja"] is None and "Perception" in f["regla_rebaja_detalle"]
+
+
+def test_recomendaciones_devops_no_cuentan_como_runtime():
+    # El conector de GitHub de Defender for Cloud aporta recomendaciones del repo, no recursos desplegados.
+    azure_runtime.set_for_tests({"ghas-triage-lab": {"recursos": [], "expuesto_internet": False, "recomendaciones": [
+        {"nombre": "Access to host network", "severidad": "High", "recurso": "ghas-triage-lab"}]}}, estado="ok")
+    f = _hallazgo(_checkov())
+    assert f["regla_rebaja"] == "REGLA-IAC-SIN-DESPLIEGUE" and f["prioridad"] == "P3"
+    assert f["azure"]["devops_recomendaciones"] == 1

@@ -51,3 +51,11 @@ con severidad crítica o con Perception real que ve exposición no baja; el cód
 En `data/kb/reglas_externas.yaml`, la palabra clave `privileged` pasa a ser `privilege`. Así cubre también
 "privileges" (es el texto de Trivy, p. ej. KSV001 "Process can elevate its own privileges") y el hallazgo mapea a
 CWE-250 en lugar del genérico CWE-16. No cambia la prioridad de ninguna alerta existente.
+
+## Corrección (2026-12-15): recomendaciones de Defender DevOps no son runtime
+
+Cuando el conector de GitHub de Defender for Cloud empezó a entregar recomendaciones del repo de laboratorio
+(51, p. ej. "Update PyYAML", "Access to host network"), el agente las tomó como "runtime observado" y la regla
+dejó de aplicar. Esas recomendaciones describen el código del repo, no recursos desplegados. Ahora "runtime
+observado" exige al menos un recurso de Azure con el tag del repo; las recomendaciones de DevOps se muestran
+como contexto y no cambian la prioridad. Prueba: `test_recomendaciones_devops_no_cuentan_como_runtime`.

@@ -197,6 +197,13 @@ def apply(f: dict, kb: dict) -> str:
     recursos = [x for s in senales.values() for x in s["recursos"]]
     recs = [x for s in senales.values() for x in s["recomendaciones"]]
     expuesto = any(s["expuesto_internet"] for s in senales.values())
+    if not recursos:
+        # Solo hay recomendaciones del conector DevOps (sobre el repo, no sobre runtime): no hay nada desplegado.
+        f["azure"] = {"observado": False, "recursos": [], "recomendaciones": recs[:10], "devops_recomendaciones": len(recs),
+                      "visto": az.get("visto")}
+        return (f'Azure (real): ningún recurso de runtime con tag repo={f["repos"][0]}; '
+                f'Defender for Cloud DevOps reporta {len(recs)} recomendación(es) sobre el repo, p. ej. "{recs[0]["nombre"]}"'
+                if recs else f'Azure (real): ningún recurso de runtime con tag repo={f["repos"][0]}')
     f.setdefault("drift", [])
     if expuesto and f.get("exposicion") == "interna":
         f["drift"].append("exposición: el AS-IS dice interna, Azure la ve expuesta a internet")
