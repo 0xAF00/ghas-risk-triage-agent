@@ -188,6 +188,7 @@ const det = async id => {
     <p style="margin:0;font-size:14px">${X.como.patron ? `<b>${esc(X.como.patron)}</b>` : '<span class="mute">Sin patrón de la línea base para este CWE.</span>'}</p>
     ${X.como.acciones.length ? `<p class="mute" style="font-size:13px;margin:6px 0 0">Acción de mayor palanca: ${X.como.acciones.map(a => esc(a.accion)).join('; ')}</p>` : ''}
     <h3>Dónde está</h3><ul class="ev">${ubic}</ul>
+    ${X.plazo.continua_de && X.plazo.continua_de.length ? `<p class="mute" style="font-size:13px">Continúa ${esc(X.plazo.continua_de.join(', '))}: GitHub la cerró y reabrió al cambiar la ubicación; el plazo cuenta desde la detección original (${esc(X.plazo.detectado)}).</p>` : ''}
     ${Q.duplicados && Q.duplicados.length ? `<p class="mute" style="font-size:13px">${esc(Q.duplicados.join('; '))}</p>` : ''}
     <h3>Evidencia</h3>
     <dl class="kv">

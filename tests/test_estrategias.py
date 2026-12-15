@@ -129,3 +129,19 @@ def test_bandeja_y_zoom(client):
     assert x["por_que"]["pasos"][-1]["paso"] == "Decisión" and x["que_es"]["ubicaciones"]
     assert client.get("/api/item/NO-EXISTE").status_code == 404
     assert client.get("/bandeja").status_code == 200
+
+
+def test_sla_no_se_reinicia_cuando_github_cierra_y_reabre_la_misma_cve():
+    from triage import bandeja
+    from triage.engine import run
+    nueva = {"ref": "GH-CS-ghas-triage-lab-93", "source": "Trivy", "kind": "dependency", "rule": "CVE-2023-30861",
+             "cve": "CVE-2023-30861", "cwe": "CWE-1395", "severity": "high", "repo": "ghas-triage-lab",
+             "file": "requirements.txt", "line": 1, "title": "Flask: CVE-2023-30861", "package": "Flask", "scope": "runtime"}
+    vieja = {**nueva, "ref": "GH-CS-ghas-triage-lab-50"}
+    feed = [{"alerta": nueva, "recibido": "2026-12-15 22:14:50 UTC", "estado": "abierta"},
+            {"alerta": vieja, "recibido": "2026-12-01 10:00:00 UTC", "estado": "corregida",
+             "cierre": {"accion": "fixed", "cuando": "2026-12-15 22:14:45 UTC"}}]
+    r = run(DATA, extra_alerts=[nueva])
+    f = next(x for x in r["hallazgos"] if nueva["ref"] in x["refs"])
+    z = bandeja._plazo(f, {x["alerta"]["ref"]: x for x in feed}, None)
+    assert z["detectado"] == "2026-12-01" and z["continua_de"] == ["GH-CS-ghas-triage-lab-50"]

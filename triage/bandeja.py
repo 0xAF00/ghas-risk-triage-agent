@@ -29,14 +29,45 @@ def _por_ref(feed: list[dict]) -> dict:
     return {x["alerta"]["ref"]: x for x in feed}
 
 
+def _ts(txt) -> datetime | None:
+    try:
+        return datetime.strptime(str(txt)[:19], "%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        return None
+
+
+def _continua_de(f: dict, feed_ref: dict) -> list[dict]:
+    """Alertas cerradas como 'fixed' que el mismo hallazgo continúa: misma CVE (o regla) y mismo repo, y la
+    alerta nueva llegó como mucho 1 hora después del cierre. Pasa cuando el buscador cambia la ubicación
+    (p. ej. Trivy tras editar requirements.txt) y GitHub cierra y reabre: el SLA no debe reiniciarse."""
+    clave = f.get("cve") or f.get("rule")
+    llegadas = [t for r in f["refs"] if (t := _ts((feed_ref.get(r) or {}).get("recibido")))]
+    out = []
+    for x in feed_ref.values():
+        a, c = x["alerta"], x.get("cierre") or {}
+        if x.get("estado") != "corregida" or c.get("accion") != "fixed" or a["ref"] in f["refs"]:
+            continue
+        if (a.get("cve") or a.get("rule")) != clave or a.get("repo") not in f["repos"]:
+            continue
+        cierre = _ts(c.get("cuando"))
+        if cierre and any(timedelta(0) <= t - cierre <= timedelta(hours=1) or timedelta(0) <= cierre - t <= timedelta(hours=1)
+                          for t in llegadas):
+            out.append({"ref": a["ref"], "recibido": x.get("recibido")})
+    return out
+
+
 def _plazo(f: dict, feed_ref: dict, kb_hoy) -> dict:
-    """Detectado = primera vez que llegó cualquiera de sus alertas (o la fecha de corte para datos de ejemplo)."""
+    """Detectado = primera vez que llegó cualquiera de sus alertas, incluidas las que este hallazgo continúa
+    (o la fecha de corte para datos de ejemplo)."""
+    previas = _continua_de(f, feed_ref)
     fechas = [d for r in f["refs"] if (d := _fecha((feed_ref.get(r) or {}).get("recibido")))]
+    fechas += [d for p in previas if (d := _fecha(p["recibido"]))]
     detectado = min(fechas) if fechas else (_fecha(kb_hoy) or _hoy())
     vence = detectado + timedelta(days=f["sla_dias"])
     dias = (vence - _hoy()).days
     estado = "vencido" if dias < 0 else "por_vencer" if dias <= 7 else "en_plazo"
-    return {"detectado": str(detectado), "vence": str(vence), "dias": dias, "estado": estado}
+    return {"detectado": str(detectado), "vence": str(vence), "dias": dias, "estado": estado,
+            "continua_de": [p["ref"] for p in previas]}
 
 
 def _visible(f: dict, refs_webhook: set, solo: bool) -> bool:
