@@ -55,9 +55,12 @@ jobs:
 
       - name: Parámetros
         id: p
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          HOOKS=$(curl -fsS https://api.github.com/meta | jq -c '[.hooks[] | select(contains(":") | not)]')
+          # Autenticado: el runner comparte IP y el límite anónimo devuelve 403.
+          HOOKS=$(curl -fsS --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/meta | jq -c '[.hooks[] | select(contains(":") | not)]')
           # WORM solo se crea la primera vez (no se reescribe la política existente).
           if [ "$(az storage account list -g "$RG" --query 'length(@)' -o tsv)" = "0" ]; then WORM=true; else WORM=false; fi
           # El secreto HMAC solo se genera si aún no hay Key Vault; si existe, no se toca (el pipeline no lo conoce).
