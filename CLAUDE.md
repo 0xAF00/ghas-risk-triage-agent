@@ -14,13 +14,15 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 - `triage/webhook.py` (eventos GHAS firmados → alertas), `triage/audit.py` (auditoría encadenada, local o Blob WORM), `triage/workitem.py` (vista previa ADO).
 - `infra/main.bicep` infraestructura de Azure; `docs/mvp-azure.md` alcance y despliegue.
 - `web/template.html` página de la demo (los datos se inyectan en `/*__RESULTS__*/null`).
+- `lab/ghas-triage-lab/` repo de laboratorio vulnerable a propósito (APP-LAB en el KB) y `tools/e2e_verify.py`:
+  prueba end-to-end real en sandbox, ver `docs/prueba-e2e-sandbox.md`. Nunca en el tenant del banco.
 - `data/` KB y alertas de ejemplo; `samples/` SARIF para subir en vivo; `deploy/` scripts de Azure.
 
 ## Comandos
 ```bash
 pip install -r requirements.txt
 pip install -r requirements-dev.txt
-python -m pytest -q tests                         # deben pasar 20
+python -m pytest -q tests                         # deben pasar 21
 uvicorn app.main:app --reload --port 8000         # local: http://localhost:8000
 python -m triage run && python -m triage demo     # salidas estáticas en out/
 ```

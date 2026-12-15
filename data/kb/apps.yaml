@@ -90,3 +90,31 @@ apps:
       - id: TM-REP-02
         titulo: Componentes con vulnerabilidades conocidas
         cwe: [CWE-1395]
+  # Repo de laboratorio para la prueba end-to-end en sandbox (código vulnerable a propósito, sin datos del banco).
+  - app_id: APP-LAB
+    nombre: Laboratorio end-to-end (sandbox)
+    perfil_riesgo:
+      tier: 1
+      criticidad: alta
+      dato: [personal]
+      regulacion: []
+      exposicion: internet
+    repos: [ghas-triage-lab]
+    rutas:
+      - id: ghas-triage-lab/publica
+        repo: ghas-triage-lab
+        tipo: internet
+        capas: [cloudflare, nginxaas, apim, aks]
+    amenazas:
+      - id: TM-LAB-01
+        titulo: Inyección en la API de consulta de clientes
+        cwe: [CWE-89, CWE-78]
+      - id: TM-LAB-02
+        titulo: SSRF hacia servicios internos
+        cwe: [CWE-918]
+      - id: TM-LAB-03
+        titulo: Lectura de archivos fuera del directorio permitido
+        cwe: [CWE-22]
+      - id: TM-LAB-04
+        titulo: Componentes con vulnerabilidades conocidas
+        cwe: [CWE-1395]

@@ -8,7 +8,7 @@ controls:
     cwe: [CWE-89]
     efecto: reduce
     max_credito: 1
-    aplica_a_rutas: [pagos-api/publica, onboarding-api/publica]
+    aplica_a_rutas: [pagos-api/publica, onboarding-api/publica, ghas-triage-lab/publica]
     desplegado: {estado: bloqueo, verificado: 2026-11-28, fuente: colector-cloudflare}
     efectivo: {prueba: purple-sqli-payloads-v3, resultado: bloqueado, fecha: 2026-11-20, vence: 2027-02-18}
     patron_remediacion: CB-PAT-WEB-07 (consultas parametrizadas)

@@ -1,0 +1,4 @@
+# Versiones viejas a propósito, para que Dependabot genere alertas reales. NO USAR.
+Flask==2.2.2
+requests==2.25.0
+PyYAML==5.3.1

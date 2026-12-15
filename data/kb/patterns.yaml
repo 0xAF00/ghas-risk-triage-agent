@@ -15,3 +15,5 @@ patrones:
   CWE-1395: CB-PAT-SCA-01 · Actualizar dependencia a versión corregida
   CWE-362:  CB-PAT-TRX-01 · Idempotencia y bloqueo transaccional en operaciones monetarias
   CWE-284:  CB-PAT-API-06 · Estado de verificación solo del lado del servidor
+  CWE-78:   CB-PAT-WEB-12 · Sin shell, argumentos como lista y allowlist de valores
+  CWE-918:  CB-PAT-API-12 · Allowlist de destinos + egreso por Azure Firewall
