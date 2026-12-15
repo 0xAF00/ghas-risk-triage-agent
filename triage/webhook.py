@@ -21,7 +21,13 @@ from collections import OrderedDict
 from .ingest import CWE_TAG, _severity_from_score
 
 EVENTS = {"code_scanning_alert", "dependabot_alert", "secret_scanning_alert"}
-OPEN_ACTIONS = {"created", "reopened", "reopened_by_user", "appeared_in_branch", "validated"}
+OPEN_ACTIONS = {"created", "reopened", "reopened_by_user", "appeared_in_branch", "validated", "reintroduced",
+                "auto_reopened"}
+# Cierre: "corregida" = el código ya no tiene el problema; "descartada" = una persona aceptó el riesgo o lo
+# marcó como falso positivo (queda quién y por qué, para Auditoría).
+CLOSE_ACTIONS = {"fixed": "corregida", "closed_by_user": "descartada", "dismissed": "descartada",
+                 "auto_dismissed": "descartada", "resolved": "descartada"}
+_PREFIJO = {"code_scanning_alert": "GH-CS", "dependabot_alert": "GH-DB", "secret_scanning_alert": "GH-SS"}
 SEVERITY = {"critical": "critical", "high": "high", "moderate": "medium", "medium": "medium",
             "low": "low", "warning": "medium", "error": "high", "note": "low"}
 _SAFE = re.compile(r"[^A-Za-z0-9._/@:+-]")
@@ -149,6 +155,24 @@ def reclasificar(a: dict) -> dict:
     return {**a, "kind": "dependency", "cwe": "CWE-1395", "cve": a["rule"], "package": pkg, "scope": "runtime",
             "epss": None, "title": f'{pkg or "paquete"}: {a["rule"]} (Trivy)', "line": None,
             "reclasificado": "parser Trivy 2026-12-15"}
+
+
+def parse_close(event: str, payload: dict, kb: dict) -> dict | None:
+    """Evento de cierre de GitHub → {ref, estado, accion, motivo, por}, o None si no es un cierre."""
+    accion = payload.get("action")
+    if event not in EVENTS or accion not in CLOSE_ACTIONS:
+        return None
+    alert = payload.get("alert") or {}
+    _, repo_gh = _repo(payload, kb)
+    estado = CLOSE_ACTIONS[accion]
+    if event == "secret_scanning_alert" and alert.get("resolution") == "revoked":
+        estado = "corregida"  # secreto revocado: el riesgo desapareció, no es una aceptación
+    por = (alert.get("dismissed_by") or alert.get("resolved_by") or payload.get("sender") or {}).get("login")
+    motivo = (alert.get("dismissed_reason") or alert.get("resolution") or "")
+    comentario = alert.get("dismissed_comment") or alert.get("resolution_comment") or ""
+    return {"ref": f'{_PREFIJO[event]}-{repo_gh}-{alert.get("number")}', "estado": estado, "accion": accion,
+            "motivo": _clean(f'{motivo}{": " + comentario if comentario else ""}', 300) or None,
+            "por": _clean(por, 60) or None}
 
 
 def parse_event(event: str, payload: dict, kb: dict) -> dict | None:

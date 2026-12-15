@@ -77,9 +77,33 @@ def test_replay_y_acciones_que_no_abren_alerta(client):
     c, audit = client
     assert _post(c, "code_scanning_alert", CODE_SCANNING, "d3").status_code == 202
     assert _post(c, "code_scanning_alert", CODE_SCANNING, "d3").json()["ignorado"] == "entrega repetida"
-    fixed = {**CODE_SCANNING, "action": "fixed"}
-    assert "ignorado" in _post(c, "code_scanning_alert", fixed, "d4").json()
+    otra = {**CODE_SCANNING, "action": "edited"}
+    assert "ignorado" in _post(c, "code_scanning_alert", otra, "d4").json()
     assert len(audit.read_text().splitlines()) == 1
+
+
+def test_ciclo_de_vida_corregida_descartada_y_reabierta(client):
+    c, audit = client
+    import app.main as main
+    assert _post(c, "code_scanning_alert", CODE_SCANNING, "v1").status_code == 202
+    ref = main.FEED[0]["alerta"]["ref"]
+    fixed = {**CODE_SCANNING, "action": "fixed"}
+    j = _post(c, "code_scanning_alert", fixed, "v2").json()
+    assert j["estado"] == "corregida" and j["en_cola"]
+    assert main.FEED[0]["estado"] == "corregida" and ref not in [a["ref"] for a in main._abiertas()]
+    # reapertura: vuelve a la cola
+    assert _post(c, "code_scanning_alert", {**CODE_SCANNING, "action": "reopened"}, "v3").status_code == 202
+    assert main.FEED[0]["estado"] == "abierta" and len([x for x in main.FEED if x["alerta"]["ref"] == ref]) == 1
+    # descarte con motivo y responsable (aceptación de riesgo, queda para Auditoría)
+    alert = {**CODE_SCANNING["alert"], "dismissed_by": {"login": "jrivero"}, "dismissed_reason": "false positive",
+             "dismissed_comment": "entrada validada en APIM"}
+    j = _post(c, "code_scanning_alert", {**CODE_SCANNING, "action": "closed_by_user", "alert": alert}, "v4").json()
+    assert j["estado"] == "descartada" and main.FEED[0]["cierre"]["por"] == "jrivero"
+    eventos = [json.loads(x)["evento"] for x in audit.read_text().splitlines()]
+    assert eventos == ["priorizacion", "cierre", "priorizacion", "cierre"]
+    # tras un reinicio, el estado sale de la auditoría
+    importlib.reload(main)
+    assert main.FEED[0]["estado"] == "descartada" and "false positive" in main.FEED[0]["cierre"]["motivo"]
 
 
 def test_custom_property_app_id_y_piso_secreto(client):

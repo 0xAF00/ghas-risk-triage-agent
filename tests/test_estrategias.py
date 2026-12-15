@@ -119,3 +119,13 @@ def test_vista_resumen_declara_estados(client):
     assert any(p["estado"] == "pendiente" for p in d["ia"]["piezas"])  # sin modelo: no se muestra como activo
     assert d["ejemplo"]["pasos"][-1]["paso"] == "Decisión"
     assert client.get("/resumen").status_code == 200
+
+
+def test_bandeja_y_zoom(client):
+    d = client.get("/api/bandeja?alcance=todo").json()
+    assert d["items"] and d["items"][0]["prioridad"] == "P1"
+    assert sum(d["conteos"][p] for p in ("P1", "P2", "P3", "P4")) == len(d["items"])
+    x = client.get("/api/item/" + d["items"][0]["id"]).json()
+    assert x["por_que"]["pasos"][-1]["paso"] == "Decisión" and x["que_es"]["ubicaciones"]
+    assert client.get("/api/item/NO-EXISTE").status_code == 404
+    assert client.get("/bandeja").status_code == 200

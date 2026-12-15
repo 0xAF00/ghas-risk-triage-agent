@@ -21,8 +21,9 @@ from triage.audit import AuditLog, decision_record
 from triage.ingest import parse_sarif_doc
 from triage.kb import load_kb
 from triage.resumen import build as build_resumen
+from triage import bandeja
 from triage.pipeline_view import build as build_pipeline
-from triage.webhook import DeliveryCache, WebhookError, parse_event, verify_signature, reclasificar
+from triage.webhook import DeliveryCache, WebhookError, parse_close, parse_event, verify_signature, reclasificar
 from triage.workitem import ado_patch
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,6 +32,7 @@ TEMPLATE = (ROOT / "web" / "template.html").read_text(encoding="utf-8")
 PIPELINE_PAGE = (ROOT / "web" / "pipeline.html").read_text(encoding="utf-8")
 EXEC_PAGE = (ROOT / "web" / "ejecutivo.html").read_text(encoding="utf-8")
 RESUMEN_PAGE = (ROOT / "web" / "resumen.html").read_text(encoding="utf-8")
+BANDEJA_PAGE = (ROOT / "web" / "bandeja.html").read_text(encoding="utf-8")
 MAX_UPLOAD = 1_000_000
 
 app = FastAPI(title="Agente de priorización GHAS — MVP", docs_url="/api/docs", redoc_url=None)
@@ -43,22 +45,38 @@ FEED: deque[dict] = deque(maxlen=500)
 
 
 def _rehydrate_feed() -> int:
-    """Al arrancar, reconstruye el feed desde la auditoría (la fuente de verdad). Nunca bloquea el arranque."""
+    """Al arrancar, reconstruye el feed desde la auditoría (la fuente de verdad). Nunca bloquea el arranque.
+    El estado de cada alerta es el de su último evento: priorización (abierta) o cierre (corregida/descartada)."""
     try:
         seen: set[str] = set()
+        cierres: dict[str, dict] = {}
         for rec in reversed(AUDIT.recent(7)):  # del más reciente al más antiguo
+            ref = rec.get("alerta")
+            if rec.get("evento") == "cierre":
+                if ref not in seen and ref not in cierres:
+                    cierres[ref] = rec
+                continue
             a = rec.get("alerta_datos")
             if not a or a.get("ref") in seen or len(FEED) >= FEED.maxlen:
                 continue
             a = reclasificar(a)
             seen.add(a["ref"])
+            c = cierres.get(a["ref"])
             FEED.append({"alerta": a, "hallazgo": rec.get("hallazgo"), "prioridad": rec.get("prioridad"),
                          "prioridad_ghas": rec.get("prioridad_ghas"), "sla_dias": rec.get("sla_dias"),
                          "sustento": rec.get("sustento"), "auditoria_hash": rec.get("hash"),
-                         "recibido": str(rec.get("ts", ""))[:19].replace("T", " ") + " UTC", "restaurado": True})
+                         "recibido": str(rec.get("ts", ""))[:19].replace("T", " ") + " UTC", "restaurado": True,
+                         "estado": c["estado"] if c else "abierta",
+                         "cierre": ({k: c.get(k) for k in ("accion", "motivo", "por")}
+                                    | {"cuando": str(c.get("ts", ""))[:19].replace("T", " ") + " UTC"}) if c else None})
     except Exception:  # sin permisos de lectura o sin auditoría: se arranca con el feed vacío
         return 0
     return len(FEED)
+
+
+def _abiertas() -> list[dict]:
+    """Alertas que siguen en la cola de trabajo (las corregidas y descartadas salen de la priorización)."""
+    return [x["alerta"] for x in FEED if x.get("estado", "abierta") == "abierta"]
 
 
 _rehydrate_feed()
@@ -152,21 +170,34 @@ async def github_webhook(request: Request) -> JSONResponse:
             payload = json.loads(body)
         except ValueError as exc:
             raise WebhookError(400, "JSON inválido") from exc
-        alert = parse_event(event, payload, KB)
+        cierre = parse_close(event, payload, KB)
+        alert = None if cierre else parse_event(event, payload, KB)
     except WebhookError as e:
         raise HTTPException(e.status, e.detail) from e
+    if cierre:
+        item = next((x for x in FEED if x["alerta"]["ref"] == cierre["ref"]), None)
+        rec = AUDIT.write({"evento": "cierre", "delivery": delivery, "alerta": cierre["ref"],
+                           "hallazgo": item["hallazgo"] if item else None, **{k: cierre[k] for k in ("estado", "accion", "motivo", "por")}})
+        if item:
+            item["estado"] = cierre["estado"]
+            item["cierre"] = {k: cierre[k] for k in ("accion", "motivo", "por")} | {
+                "cuando": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")}
+        return JSONResponse({"ok": True, "alerta": cierre["ref"], "estado": cierre["estado"],
+                             "en_cola": bool(item), "auditoria_hash": rec["hash"]}, status_code=202)
     if alert is None:
         return JSONResponse({"ok": True, "ignorado": f"acción {str(payload.get('action'))[:40]} no abre alerta"}, status_code=200)
 
     intel.pedir_epss([alert.get("cve")])
-    r = run(DATA, extra_alerts=[*[x["alerta"] for x in FEED if x["alerta"]["ref"] != alert["ref"]], alert])
+    r = run(DATA, extra_alerts=[*[a for a in _abiertas() if a["ref"] != alert["ref"]], alert])
     finding = next(f for f in r["hallazgos"] if alert["ref"] in f["refs"])
     rec = AUDIT.write(decision_record(finding, alert, r["meta"]["politica"], delivery))
     item = {"alerta": alert, "hallazgo": finding["id"], "prioridad": finding["prioridad"],
             "prioridad_ghas": finding["prioridad_antes"], "sla_dias": finding["sla_dias"],
             "sustento": finding["sustento"], "auditoria_hash": rec["hash"],
             "recibido": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
-            "work_item_ado": ado_patch(finding, alert.get("html_url"))}
+            "work_item_ado": ado_patch(finding, alert.get("html_url")), "estado": "abierta", "cierre": None}
+    for viejo in [x for x in FEED if x["alerta"]["ref"] == alert["ref"]]:  # reapertura: reemplaza la entrada
+        FEED.remove(viejo)
     FEED.appendleft(item)
     return JSONResponse(json.loads(json.dumps(item, default=str)), status_code=202)
 
@@ -180,7 +211,7 @@ def webhook_feed() -> dict:
 @app.get("/api/webhook/results")
 def webhook_results() -> JSONResponse:
     """Línea base + todas las alertas recibidas por webhook, con los cambios frente a la base."""
-    r = run(DATA, extra_alerts=[x["alerta"] for x in FEED])
+    r = run(DATA, extra_alerts=_abiertas())
     r["cambios"] = diff(BASE, r)
     return JSONResponse(json.loads(json.dumps(r, default=str)))
 
@@ -202,7 +233,7 @@ def pipeline_api(alcance: str = "auto") -> JSONResponse:
     """Etapas del flujo con conteos y la traza de cada hallazgo. alcance: auto | webhook | todo."""
     feed = list(FEED)
     solo = alcance == "webhook" or (alcance == "auto" and bool(feed))
-    r = run(DATA, extra_alerts=[x["alerta"] for x in feed])
+    r = run(DATA, extra_alerts=_abiertas())
     return JSONResponse(json.loads(json.dumps(build_pipeline(r, feed, AUDIT.where(), solo, azure_runtime.current()), default=str)))
 
 
@@ -216,7 +247,7 @@ def ejecutivo_api(alcance: str = "auto") -> JSONResponse:
     """Vista ejecutiva: riesgo por app y tendencia, SLA, ahorro y ruido, controles que más rinden y estrategias."""
     feed = list(FEED)
     solo = alcance == "webhook" or (alcance == "auto" and bool(feed))
-    r = run(DATA, extra_alerts=[x["alerta"] for x in feed])
+    r = run(DATA, extra_alerts=_abiertas())
     try:
         recs = AUDIT.recent(30)
     except Exception:  # sin lectura de auditoría: la tendencia queda vacía, el resto sigue
@@ -234,9 +265,33 @@ def resumen_api(alcance: str = "auto") -> JSONResponse:
     """Vista simple para el banco: herramientas → contexto → ponderación → IA → runtime → resultado."""
     feed = list(FEED)
     solo = alcance == "webhook" or (alcance == "auto" and bool(feed))
-    r = run(DATA, extra_alerts=[x["alerta"] for x in feed])
+    r = run(DATA, extra_alerts=_abiertas())
     return JSONResponse(json.loads(json.dumps(
         build_resumen(r, load_kb(DATA), feed, solo, azure_runtime.current(), intel.current()), default=str)))
+
+
+@app.get("/bandeja", response_class=HTMLResponse)
+def bandeja_page() -> str:
+    return BANDEJA_PAGE
+
+
+@app.get("/api/bandeja")
+def bandeja_api(alcance: str = "auto") -> JSONResponse:
+    """Lista simple de lo que hay que atender (solo alertas abiertas) y las cerradas con su motivo."""
+    feed = list(FEED)
+    solo = alcance == "webhook" or (alcance == "auto" and bool(feed))
+    r = run(DATA, extra_alerts=_abiertas())
+    return JSONResponse(json.loads(json.dumps(bandeja.lista(r, feed, solo), default=str)))
+
+
+@app.get("/api/item/{hallazgo_id}")
+def item_api(hallazgo_id: str) -> JSONResponse:
+    """Zoom de un hallazgo: qué es, por qué tiene esa prioridad, evidencia, cómo se corrige y dónde está."""
+    r = run(DATA, extra_alerts=_abiertas())
+    d = bandeja.detalle(r, list(FEED), hallazgo_id[:120])
+    if d is None:
+        raise HTTPException(404, "Hallazgo no encontrado o ya cerrado")
+    return JSONResponse(json.loads(json.dumps(d, default=str)))
 
 
 @app.get("/api/intel")
