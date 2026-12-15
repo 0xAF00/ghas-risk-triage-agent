@@ -35,7 +35,7 @@ KB = load_kb(DATA)
 AUDIT = AuditLog(ROOT)
 DELIVERIES = DeliveryCache()
 # Alertas recibidas por webhook: única memoria de la app, efímera y acotada. La fuente de verdad es la auditoría.
-FEED: deque[dict] = deque(maxlen=50)
+FEED: deque[dict] = deque(maxlen=500)
 
 
 def _rehydrate_feed() -> int:
@@ -171,9 +171,10 @@ def webhook_results() -> JSONResponse:
 
 
 @app.get("/api/azure-runtime")
-def azure_runtime_api() -> dict:
-    """Lo que el agente observa hoy en Azure (Resource Graph + Defender for Cloud), por repo."""
-    return azure_runtime.current()
+def azure_runtime_api(refrescar: bool = False) -> dict:
+    """Lo que el agente observa hoy en Azure (Resource Graph + Defender for Cloud), por repo.
+    refrescar=true vuelve a consultar, como mucho una vez por minuto (solo lectura)."""
+    return azure_runtime.refresh_throttled() if refrescar else azure_runtime.current()
 
 
 @app.get("/pipeline", response_class=HTMLResponse)

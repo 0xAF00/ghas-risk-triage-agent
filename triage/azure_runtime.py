@@ -153,6 +153,16 @@ def refresh() -> dict:
     return current()
 
 
+_LAST = {"t": 0.0}
+
+
+def refresh_throttled(min_s: int = 60) -> dict:
+    if time.monotonic() - _LAST["t"] < min_s:
+        return current()
+    _LAST["t"] = time.monotonic()
+    return refresh()
+
+
 def start_background() -> None:
     """Refresca al arrancar y cada 10 minutos. La señal es derivada y se puede volver a pedir: no es estado de negocio."""
     if not enabled():
@@ -160,6 +170,7 @@ def start_background() -> None:
 
     def loop() -> None:
         while True:
+            _LAST["t"] = time.monotonic()
             refresh()
             time.sleep(REFRESH_S)
 
