@@ -28,7 +28,7 @@ bandit:
 # IaC: palabra clave en el id o la descripción de la regla → CWE. Gana la primera que coincide.
 iac_palabras:
   - { palabras: [secret, password, credential, "access key"], cwe: CWE-798 }
-  - { palabras: [privileged, root, "run as", capabilit, "allowprivilegeescalation", "user for the container", "high uid", "host network", seccomp, "read-only filesystem"], cwe: CWE-250 }
+  - { palabras: [privilege, root, "run as", capabilit, "allowprivilegeescalation", "user for the container", "high uid", "host network", seccomp, "read-only filesystem"], cwe: CWE-250 }
   - { palabras: [tls, https, ssl, "in transit", "minimum tls"], cwe: CWE-319 }
   - { palabras: [public, "0.0.0.0", internet, "ssh", "rdp", "port 22", "port 3389", "network access", anonymous, "private endpoint", firewall, "shared key", networkpolicy], cwe: CWE-284 }
   - { palabras: [log, audit, diagnostic, monitor], cwe: CWE-778 }

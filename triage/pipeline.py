@@ -44,6 +44,14 @@ def normalize(alerts: list[dict], kb: dict) -> list[dict]:
         for f in findings:
             if f["kind"] != a["kind"] or f["cwe"] != a["cwe"]:
                 continue
+            if a["kind"] == "dependency" and a.get("cve") and a["cve"] == f.get("cve") and a["repo"] in f["repos"] \
+                    and a["source"] not in f["sources"]:
+                target, motivo = f, f'{a["ref"]} ({a["source"]}) reporta el mismo {a["cve"]} que {f["id"]}: duplicado eliminado'
+                break
+            if a["kind"] == "secret" and a["repo"] in f["repos"] and a["source"] not in f["sources"] \
+                    and a.get("file") in [l["file"] for l in f["locations"]]:
+                target, motivo = f, f'{a["ref"]} ({a["source"]}) es el mismo secreto que {f["id"]}: duplicado eliminado'
+                break
             if a["kind"] in ("code", "iac"):
                 same_place = any(
                     l["repo"] == a["repo"] and l["file"] == a["file"] and abs((l["line"] or 0) - (a["line"] or 0)) <= 5

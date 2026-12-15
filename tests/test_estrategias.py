@@ -109,3 +109,13 @@ def test_vista_ejecutiva_y_tecnica(client):
     assert any(s["id"] == "ssvc" for s in pv["etapas"]) and pv["campanas"]
     assert all("ssvc" in t for t in pv["trazas"])
     assert client.get("/ejecutivo").status_code == 200
+
+
+def test_vista_resumen_declara_estados(client):
+    d = client.get("/api/resumen?alcance=todo").json()
+    estados = {h["nombre"]: h["estado"] for h in d["flujo"]["herramientas"]}
+    assert estados["MDASH"] == "simulado" and estados["Trivy"] == "real"
+    assert d["runtime"]["perception"]["estado"] == "simulado"
+    assert any(p["estado"] == "pendiente" for p in d["ia"]["piezas"])  # sin modelo: no se muestra como activo
+    assert d["ejemplo"]["pasos"][-1]["paso"] == "Decisión"
+    assert client.get("/resumen").status_code == 200

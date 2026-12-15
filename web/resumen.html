@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cómo decide el agente — resumen para el banco</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: para alguien del banco que no es de AppSec. Una idea por tarjeta, números grandes, sin jerga.
+   COLOUR: banda oxford, paneles blancos, magenta solo para acento y P1; estados real/simulado/pendiente con ícono + texto */
+:root{color-scheme:light dark;
+ --bg:light-dark(#f3f5f9,#070f26);--panel:light-dark(#fff,#0f1d42);--ink:light-dark(#0b1532,#e8edf7);--mute:light-dark(#56627a,#9aa7c2);
+ --line:light-dark(#dde3ee,#22325c);--band:light-dark(#0b1f4b,#0a1838);--up:#e0115f;
+ --p1:light-dark(#9f0051,#fd9cba);--p2:light-dark(#c23870,#e46f97);--p3:light-dark(#d56a8f,#be4d77);--p4:light-dark(#e199af,#913c5b);
+ --ghas:light-dark(#257de0,#338ced);
+ --real:light-dark(#006c10,#53c556);--sim:light-dark(#8a5a00,#fbb315);--pend:light-dark(#56627a,#9aa7c2)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.15;margin:0}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}.wrap{max-width:1320px;margin:0 auto}
+.hero{background:var(--band);color:#fff}
+.hero h1{font-size:clamp(28px,3.6vw,44px);max-width:24ch}
+.hero p{color:#c8d3ec;margin:8px 0 0;max-width:72ch}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+.seg{display:inline-flex;border:1px solid rgba(255,255,255,.35);border-radius:8px;overflow:hidden}
+.seg button{background:none;border:0;color:#fff;padding:8px 14px;min-height:40px;font:inherit;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--up)}
+.live{font-size:14px;color:#c8d3ec}.hero a{color:#fff}
+:focus-visible{outline:3px solid var(--up);outline-offset:2px}
+.legend{display:flex;flex-wrap:wrap;gap:16px;margin-top:14px;font-size:14px;color:#c8d3ec}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+.flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;align-items:stretch}
+@media(max-width:1100px){.flow{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.flow{grid-template-columns:1fr}}
+.step{position:relative;display:flex;flex-direction:column;gap:8px}
+.step .n{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--band);color:#fff;font:700 14px "Red Hat Display",sans-serif}
+.step h2{font-size:19px}
+.step .q{color:var(--mute);font-size:14px;margin:0}
+.big{font:700 36px/1.05 "Red Hat Display",sans-serif;font-variant-numeric:tabular-nums}
+.big small{font:500 15px "Red Hat Text",sans-serif;color:var(--mute);margin-left:4px}
+.list{list-style:none;margin:4px 0 0;padding:0;font-size:14px}
+.list li{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-top:1px solid var(--line)}
+.list li span:first-child{color:var(--ink)}
+.list .v{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.st{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;white-space:nowrap}
+.st.real{color:var(--real)}.st.real::before{content:"✓"}
+.st.simulado{color:var(--sim)}.st.simulado::before{content:"≈"}
+.st.pendiente{color:var(--pend)}.st.pendiente::before{content:"…"}
+.hero .st.real{color:#7fe08a}.hero .st.simulado{color:#fbb315}.hero .st.pendiente{color:#c8d3ec}
+.rule{font-size:13px;color:var(--mute);border-left:3px solid var(--up);padding-left:10px;margin:6px 0 0}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:980px){.grid2{grid-template-columns:1fr}}
+.cmp{display:grid;grid-template-columns:auto repeat(4,minmax(0,1fr));gap:8px;align-items:center;margin-top:12px}
+.cmp .h{font-size:13px;color:var(--mute);text-align:center;font-weight:600}
+.cmp .lab{font-size:14px;font-weight:600;white-space:nowrap}
+.cell{border-radius:8px;padding:10px 6px;text-align:center;font:700 26px/1 "Red Hat Display",sans-serif;font-variant-numeric:tabular-nums;border:1px solid var(--line)}
+.cell.ag{color:#fff}
+.cell.ag.P1{background:var(--p1)}.cell.ag.P2{background:var(--p2)}.cell.ag.P3{background:var(--p3)}.cell.ag.P4{background:var(--p4)}
+@media (prefers-color-scheme:dark){.cell.ag{color:#0b1532}}
+.urg{list-style:none;margin:10px 0 0;padding:0}
+.urg li{padding:10px 0;border-top:1px solid var(--line)}
+.urg .t{font-weight:600}
+.urg .m{font-size:13px;color:var(--mute)}
+.pill{display:inline-block;min-width:2.4em;text-align:center;padding:1px 8px;border-radius:99px;font-weight:600;font-size:12px;color:#fff;vertical-align:1px}
+.pill.P1{background:var(--p1)}.pill.P2{background:var(--p2)}.pill.P3{background:var(--p3)}.pill.P4{background:var(--p4)}
+@media (prefers-color-scheme:dark){.pill{color:#0b1532}}
+.tl{list-style:none;margin:12px 0 0;padding:0;counter-reset:s}
+.tl li{position:relative;padding:0 0 14px 40px;counter-increment:s}
+.tl li::before{content:counter(s);position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;background:var(--up);color:#fff;display:grid;place-items:center;font:700 13px "Red Hat Display",sans-serif}
+.tl li:not(:last-child)::after{content:"";position:absolute;left:12px;top:28px;bottom:2px;width:2px;background:var(--line)}
+.tl b{display:block;font-size:14px}
+.tl span{font-size:14px;color:var(--mute)}
+.hint{color:var(--mute);font-size:14px;margin:4px 0 0}
+details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:6px}
+.empty{color:var(--mute);font-size:14px;padding:16px 0}
+</style>
+</head>
+<body>
+<header class="band hero">
+ <div class="wrap">
+  <h1>Cómo decide el agente qué atender primero</h1>
+  <p>Cinco pasos, de las herramientas que encuentran fallas hasta la decisión. Cada pieza dice si corre con datos reales, si es una simulación o si está pendiente.</p>
+  <div class="bar">
+   <div class="seg" role="group" aria-label="Alcance">
+    <button type="button" data-alc="webhook" aria-pressed="false">Solo alertas reales</button>
+    <button type="button" data-alc="todo" aria-pressed="false">Todo, con datos de ejemplo</button>
+   </div>
+   <span class="live" id="live" aria-live="polite">Cargando…</span>
+   <a href="ejecutivo" class="live">Vista ejecutiva</a>
+   <a href="pipeline" class="live">Vista técnica</a>
+  </div>
+  <div class="legend" aria-label="Estados">
+   <span><span class="st real">Real</span> corre con datos reales</span>
+   <span><span class="st simulado">Simulado</span> datos ficticios, no cuenta como evidencia</span>
+   <span><span class="st pendiente">Pendiente</span> diseñado, aún sin activar</span>
+  </div>
+ </div>
+</header>
+
+<main>
+<section class="band"><div class="wrap flow" id="flow"></div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap grid2">
+ <div class="panel">
+  <h2>Resultado</h2>
+  <p class="hint">Cuántos hallazgos quedan en cada prioridad usando solo la severidad de la herramienta, y cuántos con el contexto del banco.</p>
+  <div class="cmp" id="cmp"></div>
+  <h3 style="font-size:17px;margin-top:20px">Qué atender primero</h3>
+  <ul class="urg" id="urg"></ul>
+ </div>
+ <div class="panel">
+  <h2>Un ejemplo, paso a paso</h2>
+  <p class="hint" id="exT"></p>
+  <ol class="tl" id="ex"></ol>
+ </div>
+</div></section>
+</main>
+
+<script>
+{
+const P = ['P1', 'P2', 'P3', 'P4'];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const $ = id => document.getElementById(id);
+const st = e => `<span class="st ${esc(e)}">${esc({real: 'Real', simulado: 'Simulado', pendiente: 'Pendiente'}[e] || e)}</span>`;
+const pill = p => `<span class="pill ${esc(p)}">${esc(p)}</span>`;
+const li = (a, b) => `<li><span>${a}</span><span class="v">${b}</span></li>`;
+let alc = 'auto';
+
+const step = (n, titulo, pregunta, big, cuerpo) =>
+  `<article class="panel step"><div style="display:flex;gap:10px;align-items:center"><span class="n">${n}</span><h2>${titulo}</h2></div>
+   <p class="q">${pregunta}</p><div class="big">${big}</div>${cuerpo}</article>`;
+
+const draw = D => {
+  const F = D.flujo, C = D.contexto, K = C.controles, R = D.determinista, I = D.ia, T = D.runtime;
+  const tools = F.herramientas.map(h => li(`${esc(h.nombre)} <span class="hint" style="display:inline">· ${esc(h.revisa)}</span><br>${st(h.estado)}`, h.alertas)).join('');
+  const intel = R.intel && R.intel.estado === 'ok' ? `${st('real')} KEV de CISA (${R.intel.kev_n} CVE) y EPSS de FIRST, hoy` : `${st('pendiente')} KEV y EPSS desde el extracto del KB`;
+  $('flow').innerHTML = [
+    step(1, 'Herramientas', '¿Qué fallas encontraron?', `${F.alertas}<small>alertas</small>`,
+      `<p class="hint" style="margin:0">Se unen en <b>${F.hallazgos}</b> hallazgos únicos (${F.duplicados} eran el mismo problema visto por dos herramientas).</p><ul class="list">${tools}</ul>`),
+    step(2, 'Contexto del banco', '¿Qué tan grave es para nosotros?', `${C.apps}<small>apps con perfil de riesgo</small>`,
+      `<ul class="list">${li('Amenazas en el threat model', C.amenazas)}${li('Rutas de arquitectura (AS-IS)', C.rutas)}${li('Patrones de remediación', C.patrones)}${li('Hallazgos cubiertos por el threat model', `${C.hallazgos_en_threat_model} de ${F.hallazgos}`)}</ul>
+       <h3 style="font-size:15px;margin-top:6px">Controles de seguridad al ${esc(K.fecha)}</h3>
+       <ul class="list">${li('Con prueba purple vigente', K.vigentes)}${li('Prueba vencida', K.vencidos)}${li('Vence en 30 días', K.por_vencer)}${li('Declarado pero sin desplegar', K.sin_desplegar)}</ul>
+       <p class="rule">Un control solo baja la prioridad si está desplegado y su prueba purple está vigente.</p>
+       <p style="margin:0">${st('simulado')} <span class="hint" style="display:inline">KB de ejemplo (Contoso Bank)</span></p>`),
+    step(3, 'Ponderación', 'Reglas fijas del banco (determinista)', `<span style="font-size:24px">${esc(R.politica)}</span>`,
+      `<ul class="list">${li('Pisos: nunca bajan (explotado + internet, secreto activo)', R.pisos)}${li('Bajan por un control con evidencia', R.con_credito)}${li('Bajan por evidencia de runtime (IaC sin desplegar)', R.rebaja_por_evidencia)}${li('En la lista KEV de CISA', R.kev)}${li('Suben frente a la herramienta', R.suben)}${li('Bajan frente a la herramienta', R.bajan)}</ul>
+       <p style="margin:6px 0 0;font-size:13px">${intel}</p>
+       <p class="rule">Misma entrada, misma salida. Cada decisión queda auditada.</p>`),
+    step(4, 'Inteligencia artificial', 'No determinista: propone y redacta', 'Propone,<br>no decide',
+      `<ul class="list">${I.piezas.map(p => `<li><span><b>${esc(p.nombre)}</b> ${st(p.estado)}<br><span class="hint" style="display:inline">${esc(p.texto)}</span></span></li>`).join('')}</ul>
+       <p class="rule">${esc(I.regla)}</p>`),
+    step(5, 'Validación en runtime', '¿Lo que dice la arquitectura es lo que corre?', `${T.azure.recursos}<small>recursos observados en Azure</small>`,
+      `<ul class="list">${li(`Azure Resource Graph + Defender for Cloud<br>${st(T.azure.estado)}`, T.azure.visto ? esc(T.azure.visto) : '—')}${li('Recursos expuestos a internet', T.azure.expuestos)}${li(`Microsoft Perception<br>${st(T.perception.estado)}`, `${T.perception.senales} señales`)}${li('Diferencias con la arquitectura (drift)', T.perception.drift)}</ul>
+       <p class="rule">Si el runtime contradice la arquitectura, gana el peor caso.</p>`),
+  ].join('');
+
+  const A = D.resultado;
+  $('cmp').innerHTML = '<span></span>' + P.map(p => `<span class="h">${p}</span>`).join('')
+    + '<span class="lab">Solo la herramienta</span>' + P.map(p => `<span class="cell" style="color:var(--ghas)">${A.antes[p]}</span>`).join('')
+    + '<span class="lab">Con el agente</span>' + P.map(p => `<span class="cell ag ${p}">${A.despues[p]}</span>`).join('');
+  $('urg').innerHTML = A.urgentes.length ? A.urgentes.map(u => `<li><div class="t">${pill(u.prioridad)} ${esc(u.titulo)}</div>
+     <div class="m">${esc(u.app)} · atender en ${u.dias} días · lo vio ${esc(u.fuentes.join(' y '))} · la herramienta decía ${esc(u.antes)}</div>
+     ${u.como ? `<div class="m">Cómo se corrige: <b>${esc(u.como)}</b></div>` : ''}
+     <details><summary>Por qué</summary><div class="m">${esc(u.por_que)}</div></details></li>`).join('')
+    : '<li class="empty">No hay hallazgos urgentes en este alcance.</li>';
+
+  const E = D.ejemplo;
+  $('exT').innerHTML = E ? `${pill(E.prioridad)} <b>${esc(E.id)}</b> · ${esc(E.titulo)}` : '';
+  $('ex').innerHTML = E ? E.pasos.map(p => `<li><b>${esc(p.paso)}</b><span>${esc(p.texto)}</span></li>`).join('') : '<li class="empty">Sin hallazgos.</li>';
+};
+
+const load = async () => {
+  try {
+    const r = await fetch('api/resumen?alcance=' + encodeURIComponent(alc));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const D = await r.json();
+    document.querySelectorAll('[data-alc]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.alc === 'webhook') === D.meta.solo_webhook)));
+    $('live').textContent = `${D.flujo.hallazgos} hallazgos · política ${D.meta.politica} · ${new Date().toLocaleTimeString()}`;
+    draw(D);
+  } catch (e) { $('live').textContent = 'No se pudo actualizar: ' + e.message; }
+};
+document.addEventListener('click', e => { const a = e.target.closest('[data-alc]'); if (a) { alc = a.dataset.alc; load(); } });
+load();
+setInterval(load, 30000);
+}
+</script>
+</body>
+</html>

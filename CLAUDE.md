@@ -7,7 +7,7 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 
 ## Estructura
 - `triage/` motor: `ingest` → `pipeline` (normalizar, enriquecer, pisos, mapear, motor de reglas) → `debate` → `outputs`; `engine.py` = punto de entrada y escenarios what-if.
-- `app/main.py` app web en vivo (FastAPI): `/`, `/healthz`, `/api/results`, `/api/simulate`, `/api/upload-sarif`, `/api/webhook/github`, `/api/webhook/feed`, `/api/webhook/results`, `/pipeline` y `/api/pipeline` (vista técnica de punta a punta), `/ejecutivo` y `/api/ejecutivo` (vista ejecutiva), `/api/intel`, `/api/azure-runtime`, `/api/docs`.
+- `app/main.py` app web en vivo (FastAPI): `/`, `/healthz`, `/api/results`, `/api/simulate`, `/api/upload-sarif`, `/api/webhook/github`, `/api/webhook/feed`, `/api/webhook/results`, `/pipeline` y `/api/pipeline` (vista técnica de punta a punta), `/ejecutivo` y `/api/ejecutivo` (vista ejecutiva), `/resumen` y `/api/resumen` (vista simple para el banco: 5 pasos con estado real/simulado/pendiente), `/api/intel`, `/api/azure-runtime`, `/api/docs`.
 - `triage/integrations.py` MDASH y Microsoft Perception **simulados** (datos en `data/integraciones/`): MDASH aporta
   validación de explotabilidad (no cambia el puntaje; "no alcanzable" solo marca revisión), Perception aporta
   exposición observada (peor caso frente al AS-IS) y drift. Integración real: `docs/integraciones.md`.
@@ -16,7 +16,9 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 - `triage/ssvc.py` + `data/kb/ssvc.yaml` SSVC de CISA (Coordinator 2.0.3) como **lente de comparación**: no cambia la
   prioridad oficial. `triage/intel.py` KEV (CISA) y EPSS (FIRST) en vivo con `INTEL_LIVE=1` (respaldo: `data/intel`).
   `triage/executive.py` modelo de la vista ejecutiva; campañas por causa raíz en `triage/outputs.py`.
-- `data/kb/reglas_externas.yaml` mapeo de Bandit e IaC (Checkov) a CWE: es gobierno, igual que `policies.yaml`.
+- Trivy (lab, fijado por SHA por CVE-2026-33634): CVE → dependencia (se fusiona con Dependabot), secretos → secreto,
+  configuraciones → IaC. Parser en `triage/webhook.py` (`_trivy`).
+- `data/kb/reglas_externas.yaml` mapeo de Bandit e IaC (Checkov, Trivy) a CWE: es gobierno, igual que `policies.yaml`.
 - `triage/webhook.py` (eventos GHAS firmados → alertas), `triage/audit.py` (auditoría encadenada, local o Blob WORM), `triage/workitem.py` (vista previa ADO).
 - `infra/main.bicep` infraestructura de Azure; `docs/mvp-azure.md` alcance y despliegue.
 - `web/template.html` página de la demo (los datos se inyectan en `/*__RESULTS__*/null`).
@@ -28,7 +30,7 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 ```bash
 pip install -r requirements.txt
 pip install -r requirements-dev.txt
-python -m pytest -q tests                         # deben pasar 42
+python -m pytest -q tests                         # deben pasar 45
 uvicorn app.main:app --reload --port 8000         # local: http://localhost:8000
 python -m triage run && python -m triage demo     # salidas estáticas en out/
 ```

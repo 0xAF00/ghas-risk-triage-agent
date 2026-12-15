@@ -102,6 +102,31 @@ def _cwe_externo(tool: str, rule: dict, kb: dict) -> tuple[str, str | None]:
     return "code", None
 
 
+TRIVY_CVE = re.compile(r"^(CVE-\d{4}-\d+|GHSA-[\w-]+)$", re.I)
+TRIVY_PKG = re.compile(r"Package:\s*(\S+)")
+
+
+def _trivy(rule: dict, inst: dict, alert: dict, sev: str, base: dict, repo_gh: str, number, loc: dict) -> dict | None:
+    """Trivy mezcla tres tipos en un mismo SARIF. Vulnerabilidades → dependencia (se fusiona con Dependabot por CVE),
+    secretos → secreto (validez desconocida); las configuraciones siguen el mapeo de IaC (devuelve None)."""
+    rid = str(rule.get("id") or "")
+    tags = {str(t).lower() for t in rule.get("tags") or []}
+    msg = (inst.get("message") or {}).get("text") or ""
+    common = {**base, "ref": f"GH-CS-{repo_gh}-{number}", "source": "Trivy",
+              "severity": SEVERITY.get(sev, "medium"), "file": _clean(loc.get("path"), 200) or "desconocido",
+              "line": loc.get("start_line")}
+    if TRIVY_CVE.match(rid) or "vulnerability" in tags:
+        pkg = (TRIVY_PKG.search(msg) or [None, None])[1]
+        return {**common, "kind": "dependency", "rule": _clean(rid, 40), "cwe": "CWE-1395",
+                "title": f'{_clean(pkg, 120) or "paquete"}: {_clean(rule.get("description") or rid)}',
+                "cve": _clean(rid, 40), "epss": None, "scope": "runtime", "package": _clean(pkg, 120)}
+    if "secret" in tags:
+        return {**common, "kind": "secret", "rule": _clean(rid, 80), "cwe": "CWE-798",
+                "title": f'Secreto en el código (Trivy): {_clean(rule.get("description") or rid, 80)} (unknown)',
+                "validity": "unknown", "secret_type": _clean(rid, 80)}
+    return None
+
+
 def parse_event(event: str, payload: dict, kb: dict) -> dict | None:
     """Evento de GitHub → alerta cruda, o None si la acción no abre una alerta."""
     if event not in EVENTS:
@@ -121,6 +146,10 @@ def parse_event(event: str, payload: dict, kb: dict) -> dict | None:
         inst = alert.get("most_recent_instance") or {}
         loc = inst.get("location") or {}
         tool = _clean((alert.get("tool") or {}).get("name"), 60) or "CodeQL"
+        if tool.lower() == "trivy":
+            t = _trivy(rule, inst, alert, sev, base, repo_gh, number, loc)
+            if t:
+                return t
         kind, cwe_ext = _cwe_externo(tool, rule, kb)
         if kind == "iac" and not rule.get("security_severity_level"):
             sev = (kb.get("reglas_externas") or {}).get("iac_severidad_sin_dato", "medium")

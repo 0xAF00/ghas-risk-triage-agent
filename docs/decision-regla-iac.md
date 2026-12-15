@@ -45,3 +45,9 @@ hay rebaja: ante la duda se mantiene la prioridad.
 Cada hallazgo guarda `regla_rebaja` y `regla_rebaja_detalle`, y el sustento aparece en la vista técnica y en la
 auditoría. Las pruebas están en `tests/test_regla_iac.py` y cubren: con sustento baja; sin Azure, con runtime,
 con severidad crítica o con Perception real que ve exposición no baja; el código no cambia.
+
+## Cambio menor asociado (2026-12-15): mapeo de IaC para Trivy
+
+En `data/kb/reglas_externas.yaml`, la palabra clave `privileged` pasa a ser `privilege`. Así cubre también
+"privileges" (es el texto de Trivy, p. ej. KSV001 "Process can elevate its own privileges") y el hallazgo mapea a
+CWE-250 en lugar del genérico CWE-16. No cambia la prioridad de ninguna alerta existente.

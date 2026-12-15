@@ -20,6 +20,7 @@ from triage.engine import SCENARIOS, diff, run
 from triage.audit import AuditLog, decision_record
 from triage.ingest import parse_sarif_doc
 from triage.kb import load_kb
+from triage.resumen import build as build_resumen
 from triage.pipeline_view import build as build_pipeline
 from triage.webhook import DeliveryCache, WebhookError, parse_event, verify_signature
 from triage.workitem import ado_patch
@@ -29,6 +30,7 @@ DATA = Path(os.environ.get("TRIAGE_DATA", ROOT / "data"))
 TEMPLATE = (ROOT / "web" / "template.html").read_text(encoding="utf-8")
 PIPELINE_PAGE = (ROOT / "web" / "pipeline.html").read_text(encoding="utf-8")
 EXEC_PAGE = (ROOT / "web" / "ejecutivo.html").read_text(encoding="utf-8")
+RESUMEN_PAGE = (ROOT / "web" / "resumen.html").read_text(encoding="utf-8")
 MAX_UPLOAD = 1_000_000
 
 app = FastAPI(title="Agente de priorización GHAS — MVP", docs_url="/api/docs", redoc_url=None)
@@ -219,6 +221,21 @@ def ejecutivo_api(alcance: str = "auto") -> JSONResponse:
     except Exception:  # sin lectura de auditoría: la tendencia queda vacía, el resto sigue
         recs = []
     return JSONResponse(json.loads(json.dumps(build_executive(r, feed, recs, solo), default=str)))
+
+
+@app.get("/resumen", response_class=HTMLResponse)
+def resumen_page() -> str:
+    return RESUMEN_PAGE
+
+
+@app.get("/api/resumen")
+def resumen_api(alcance: str = "auto") -> JSONResponse:
+    """Vista simple para el banco: herramientas → contexto → ponderación → IA → runtime → resultado."""
+    feed = list(FEED)
+    solo = alcance == "webhook" or (alcance == "auto" and bool(feed))
+    r = run(DATA, extra_alerts=[x["alerta"] for x in feed])
+    return JSONResponse(json.loads(json.dumps(
+        build_resumen(r, load_kb(DATA), feed, solo, azure_runtime.current(), intel.current()), default=str)))
 
 
 @app.get("/api/intel")

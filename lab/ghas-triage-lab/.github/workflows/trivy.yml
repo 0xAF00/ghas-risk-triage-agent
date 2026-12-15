@@ -1,0 +1,38 @@
+name: Trivy
+
+# Trivy (vulnerabilidades, configuraciones y secretos) → SARIF → code scanning → webhook → agente.
+# La acción va fijada por SHA de commit, no por tag: en marzo de 2026 la cadena de suministro de Trivy fue
+# comprometida (CVE-2026-33634, GHSA-69fq-xp46-6x23) y se movieron tags de trivy-action a código malicioso.
+# v0.36.0 = ed142fd… fija a su vez setup-trivy v0.2.6 y actions/cache por SHA, y usa Trivy v0.70.0.
+# No se le pasa ningún token ni secreto al paso de Trivy.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Trivy (fs)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig,secret
+          format: sarif
+          output: trivy.sarif
+          exit-code: "0"
+      - uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy.sarif
+          category: trivy
