@@ -99,6 +99,10 @@ con *Run workflow*. Se autentica en Azure por federación OIDC con la identidad 
 - Una credencial federada que confía únicamente en el entorno `azure-demo` del repo, que exige tu aprobación y
   solo acepta la rama `main`.
 
+Si `azure/login` falla con `AADSTS700213` ("No matching federated identity record"), GitHub está emitiendo el
+subject con IDs inmutables. Copia el subject del log (`repo:0xAF00@<id>/ghas-risk-triage-agent@<id>:environment:azure-demo`)
+y agrégalo como segunda credencial federada de `id-ghastri-deployer` (o corre el bootstrap con `OIDC_SUBJECT_IDS=<subject>`).
+
 El pipeline no conoce el secreto HMAC: si el Key Vault ya existe, el Bicep no lo toca. Sin `my_ip`, la demo queda
 abierta a internet (datos ficticios); con `my_ip`, restringida a esa IP y a los webhooks de GitHub.
 

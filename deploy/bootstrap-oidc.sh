@@ -40,6 +40,13 @@ az identity federated-credential create -g "$RG" --identity-name "$DEPLOYER" -n 
   --subject "repo:$REPO:environment:$ENVIRONMENT" \
   --audiences api://AzureADTokenExchange -o none 2>/dev/null \
   || echo "   (ya existía)"
+# GitHub puede emitir el subject con IDs inmutables (repo:OWNER@OWNER_ID/REPO@REPO_ID:environment:ENV).
+# Si el login falla con AADSTS700213, el log de azure/login muestra el subject exacto: pásalo como OIDC_SUBJECT_IDS.
+if [[ -n "${OIDC_SUBJECT_IDS:-}" ]]; then
+  az identity federated-credential create -g "$RG" --identity-name "$DEPLOYER" -n github-azure-demo-ids \
+    --issuer https://token.actions.githubusercontent.com --subject "$OIDC_SUBJECT_IDS" \
+    --audiences api://AzureADTokenExchange -o none 2>/dev/null || echo "   (ya existía la credencial con IDs)"
+fi
 
 echo "3/5 Roles mínimos sobre $RG"
 sleep 20  # propagación del service principal recién creado
