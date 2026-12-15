@@ -33,6 +33,13 @@
    "expuesto_internet": false,
    "datos_sensibles": [],
    "ruta_ataque": null
+  },
+  "ghas-triage-lab": {
+   "expuesto_internet": true,
+   "datos_sensibles": [
+    "personal"
+   ],
+   "ruta_ataque": "Internet → Cloudflare → NGINXaaS → APIM → ghas-triage-lab"
   }
  }
 }

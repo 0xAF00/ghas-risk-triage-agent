@@ -15,7 +15,7 @@ import hashlib
 import json
 import os
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 GENESIS = "0" * 64
@@ -57,6 +57,9 @@ class _LocalSink:
     def where(self) -> str:
         return str(self.path)
 
+    def read_recent(self, days: int) -> list[str]:
+        return self.path.read_text(encoding="utf-8").splitlines() if self.path.exists() else []
+
 
 class _BlobSink:
     def __init__(self, account: str, container: str) -> None:
@@ -90,6 +93,16 @@ class _BlobSink:
     def where(self) -> str:
         return f"https://{self.account}.blob.core.windows.net/{self.container.container_name}"
 
+    def read_recent(self, days: int) -> list[str]:
+        lines: list[str] = []
+        today = datetime.now(timezone.utc)
+        for d in range(days - 1, -1, -1):  # del más antiguo al más reciente
+            name = (today - timedelta(days=d)).strftime("%Y/%m/%d") + ".jsonl"
+            blob = self.container.get_blob_client(name)
+            if blob.exists():
+                lines += blob.download_blob().readall().decode("utf-8").splitlines()
+        return lines
+
 
 class AuditLog:
     def __init__(self, root: Path) -> None:
@@ -112,6 +125,10 @@ class AuditLog:
     def where(self) -> str:
         return self.sink.where()
 
+    def recent(self, days: int = 7) -> list[dict]:
+        """Registros de los últimos días, del más antiguo al más reciente (solo lectura)."""
+        return [json.loads(x) for x in self.sink.read_recent(days) if x.strip()]
+
 
 def decision_record(finding: dict, alert: dict, politica: str, delivery: str | None) -> dict:
     """Lo que Auditoría necesita para reconstruir la decisión sin volver a correr el agente."""
@@ -122,4 +139,6 @@ def decision_record(finding: dict, alert: dict, politica: str, delivery: str | N
         "prioridad": finding["prioridad"], "sla_dias": finding["sla_dias"], "piso": finding["piso"],
         "creditos": [{k: c[k] for k in ("control", "elegible", "niveles")} for c in finding["creditos"]],
         "sustento": finding["sustento"], "aprobador": None,
+        # La alerta normalizada permite reconstruir el feed tras un reinicio sin volver a pedirla a GitHub.
+        "alerta_datos": {k: v for k, v in alert.items() if k != "validacion"},
     }

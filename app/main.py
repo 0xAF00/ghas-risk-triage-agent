@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 from collections import deque
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
@@ -17,12 +18,14 @@ from triage.engine import SCENARIOS, diff, run
 from triage.audit import AuditLog, decision_record
 from triage.ingest import parse_sarif_doc
 from triage.kb import load_kb
+from triage.pipeline_view import build as build_pipeline
 from triage.webhook import DeliveryCache, WebhookError, parse_event, verify_signature
 from triage.workitem import ado_patch
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("TRIAGE_DATA", ROOT / "data"))
 TEMPLATE = (ROOT / "web" / "template.html").read_text(encoding="utf-8")
+PIPELINE_PAGE = (ROOT / "web" / "pipeline.html").read_text(encoding="utf-8")
 MAX_UPLOAD = 1_000_000
 
 app = FastAPI(title="Agente de priorización GHAS — MVP", docs_url="/api/docs", redoc_url=None)
@@ -32,6 +35,27 @@ AUDIT = AuditLog(ROOT)
 DELIVERIES = DeliveryCache()
 # Alertas recibidas por webhook: única memoria de la app, efímera y acotada. La fuente de verdad es la auditoría.
 FEED: deque[dict] = deque(maxlen=50)
+
+
+def _rehydrate_feed() -> int:
+    """Al arrancar, reconstruye el feed desde la auditoría (la fuente de verdad). Nunca bloquea el arranque."""
+    try:
+        seen: set[str] = set()
+        for rec in reversed(AUDIT.recent(7)):  # del más reciente al más antiguo
+            a = rec.get("alerta_datos")
+            if not a or a.get("ref") in seen or len(FEED) >= FEED.maxlen:
+                continue
+            seen.add(a["ref"])
+            FEED.append({"alerta": a, "hallazgo": rec.get("hallazgo"), "prioridad": rec.get("prioridad"),
+                         "prioridad_ghas": rec.get("prioridad_ghas"), "sla_dias": rec.get("sla_dias"),
+                         "sustento": rec.get("sustento"), "auditoria_hash": rec.get("hash"),
+                         "recibido": str(rec.get("ts", ""))[:19].replace("T", " ") + " UTC", "restaurado": True})
+    except Exception:  # sin permisos de lectura o sin auditoría: se arranca con el feed vacío
+        return 0
+    return len(FEED)
+
+
+_rehydrate_feed()
 
 
 def _page(results: dict) -> str:
@@ -124,6 +148,7 @@ async def github_webhook(request: Request) -> JSONResponse:
     item = {"alerta": alert, "hallazgo": finding["id"], "prioridad": finding["prioridad"],
             "prioridad_ghas": finding["prioridad_antes"], "sla_dias": finding["sla_dias"],
             "sustento": finding["sustento"], "auditoria_hash": rec["hash"],
+            "recibido": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
             "work_item_ado": ado_patch(finding, alert.get("html_url"))}
     FEED.appendleft(item)
     return JSONResponse(json.loads(json.dumps(item, default=str)), status_code=202)
@@ -141,3 +166,17 @@ def webhook_results() -> JSONResponse:
     r = run(DATA, extra_alerts=[x["alerta"] for x in FEED])
     r["cambios"] = diff(BASE, r)
     return JSONResponse(json.loads(json.dumps(r, default=str)))
+
+
+@app.get("/pipeline", response_class=HTMLResponse)
+def pipeline_page() -> str:
+    return PIPELINE_PAGE
+
+
+@app.get("/api/pipeline")
+def pipeline_api(alcance: str = "auto") -> JSONResponse:
+    """Etapas del flujo con conteos y la traza de cada hallazgo. alcance: auto | webhook | todo."""
+    feed = list(FEED)
+    solo = alcance == "webhook" or (alcance == "auto" and bool(feed))
+    r = run(DATA, extra_alerts=[x["alerta"] for x in feed])
+    return JSONResponse(json.loads(json.dumps(build_pipeline(r, feed, AUDIT.where(), solo), default=str)))

@@ -7,7 +7,7 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 
 ## Estructura
 - `triage/` motor: `ingest` → `pipeline` (normalizar, enriquecer, pisos, mapear, motor de reglas) → `debate` → `outputs`; `engine.py` = punto de entrada y escenarios what-if.
-- `app/main.py` app web en vivo (FastAPI): `/`, `/healthz`, `/api/results`, `/api/simulate`, `/api/upload-sarif`, `/api/webhook/github`, `/api/webhook/feed`, `/api/webhook/results`, `/api/docs`.
+- `app/main.py` app web en vivo (FastAPI): `/`, `/healthz`, `/api/results`, `/api/simulate`, `/api/upload-sarif`, `/api/webhook/github`, `/api/webhook/feed`, `/api/webhook/results`, `/pipeline` y `/api/pipeline` (vista de punta a punta), `/api/docs`.
 - `triage/integrations.py` MDASH y Microsoft Perception **simulados** (datos en `data/integraciones/`): MDASH aporta
   validación de explotabilidad (no cambia el puntaje; "no alcanzable" solo marca revisión), Perception aporta
   exposición observada (peor caso frente al AS-IS) y drift. Integración real: `docs/integraciones.md`.
@@ -22,7 +22,7 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 ```bash
 pip install -r requirements.txt
 pip install -r requirements-dev.txt
-python -m pytest -q tests                         # deben pasar 21
+python -m pytest -q tests                         # deben pasar 23
 uvicorn app.main:app --reload --port 8000         # local: http://localhost:8000
 python -m triage run && python -m triage demo     # salidas estáticas en out/
 ```
@@ -53,4 +53,5 @@ reportar la política que bloquea y proponer alternativas (otra suscripción de 
 - En Azure, solo Managed Identity: nada de PATs, access keys, usuario admin de ACR ni connection strings.
 - No bloquear (lock) la política WORM en la demo: impediría borrar el grupo de recursos.
 - Mantener la app sin estado: los escenarios se calculan en memoria por solicitud. Única excepción: el feed
-  acotado de alertas del webhook (efímero); la fuente de verdad es la auditoría.
+  acotado de alertas del webhook, que al arrancar se reconstruye desde la auditoría (últimos 7 días); la fuente
+  de verdad es la auditoría.

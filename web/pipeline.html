@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline de priorización</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: tablero de operaciones del agente, para jefatura y AppSec
+   IDEA un plano de línea de proceso: cada estación con su contador y la pieza que la recorre
+   PICTURE las estaciones del flujo en carriles (origen, ingreso, agente, salidas); el camino de la alerta elegida se enciende
+   COLOUR banda oxford #0b1f4b, paneles blancos, magenta #e0115f = camino activo; simulado con borde punteado
+   TYPE Red Hat Display 700 + Red Hat Text
+   LAYOUT laptop: carriles en columnas, tabla de alertas y recorrido debajo; teléfono: carriles apilados */
+:root{color-scheme:light dark;--bg:light-dark(#f3f5f9,#070f26);--panel:light-dark(#fff,#0f1d42);--ink:light-dark(#0b1532,#e8edf7);--mute:light-dark(#56627a,#9aa7c2);--line:light-dark(#dde3ee,#22325c);--band:light-dark(#0b1f4b,#0a1838);--up:#e0115f;--down:light-dark(#2f6fd6,#6ea2ff);--hi:light-dark(#fff0f5,#2a0f2a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.1;margin:0}
+.band{padding:clamp(20px,3vw,44px) max(4vw,16px)}.wrap{max-width:1320px;margin:0 auto}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.pill{display:inline-block;min-width:2.6em;text-align:center;padding:1px 8px;border-radius:99px;font-weight:600;font-size:13px;white-space:nowrap}
+.P1{background:#e0115f;color:#fff}.P2{background:#f59bbd;color:#3b0018}.P3{background:light-dark(#dbe4f3,#2a3d6b)}.P4{background:light-dark(#eef1f6,#1b2850);color:var(--mute)}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--up);outline-offset:2px}
+.scroll{overflow-x:auto}.nw{white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{background:var(--band);color:#fff}
+.hero h1{font-size:clamp(28px,3.6vw,44px);max-width:24ch;text-wrap:balance}
+.hero p{color:#c8d3ec;margin:8px 0 0;max-width:72ch}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+.seg{display:inline-flex;border:1px solid rgba(255,255,255,.35);border-radius:8px;overflow:hidden}
+.seg button{background:none;border:0;color:#fff;padding:8px 14px;min-height:40px}
+.seg button[aria-pressed=true]{background:#e0115f}
+.live{font-size:14px;color:#c8d3ec}.live b{color:#fff}
+.hero a{color:#fff}
+</style>
+<header class="band hero">
+ <div class="wrap">
+  <h1>Pipeline de priorización, de punta a punta</h1>
+  <p id="lead">Cada estación muestra cuántas alertas pasaron por ella y qué decidió. Elige una alerta para ver su camino exacto desde el repo hasta la auditoría.</p>
+  <div class="bar">
+   <div class="seg" role="group" aria-label="Alcance">
+    <button type="button" data-alc="webhook" aria-pressed="false">Solo alertas reales (webhook)</button>
+    <button type="button" data-alc="todo" aria-pressed="false">Todo, con datos de ejemplo</button>
+   </div>
+   <span class="live" id="live" aria-live="polite">Cargando…</span>
+   <a href="./" class="live">Volver a la demo</a>
+  </div>
+ </div>
+</header>
+
+<style>
+.flow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr) minmax(0,2.2fr) minmax(0,1fr);gap:28px;position:relative}
+.lane h2{font-size:15px;color:var(--mute);font-family:"Red Hat Text",sans-serif;font-weight:600;letter-spacing:0;margin-bottom:8px}
+.lane .stack{display:grid;gap:10px;align-items:start}
+.lane.agente .stack{grid-template-columns:repeat(2,minmax(0,1fr))}
+.lane+.lane::before{content:"→";position:absolute;margin:-2px 0 0 -22px;color:var(--mute);font-size:20px}
+.st{text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);width:100%;display:block;transition:border-color .15s,background .15s,opacity .15s}
+.st.sim{border-style:dashed}
+.st h3{font-size:16px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.st .tag{font:500 12px "Red Hat Text",sans-serif;color:var(--mute)}
+.st .num{font:700 30px/1 "Red Hat Display",sans-serif;margin:8px 0 2px;font-variant-numeric:tabular-nums}
+.st .num small{font:500 14px "Red Hat Text",sans-serif;color:var(--mute);margin-left:6px}
+.st p{margin:4px 0 0;font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+.st.on{border-color:var(--up);box-shadow:inset 0 0 0 1px var(--up);background:var(--hi)}
+.st.on p{color:var(--ink)}
+.st.off{opacity:.38}
+.st.filt{border-color:var(--down);box-shadow:inset 0 0 0 1px var(--down)}
+@media(max-width:980px){.flow{grid-template-columns:1fr 1fr}.lane+.lane::before{display:none}}
+@media(max-width:600px){.flow{grid-template-columns:1fr}.lane.agente .stack{grid-template-columns:1fr}}
+</style>
+<section class="band">
+ <div class="wrap">
+  <div class="flow" id="flow"></div>
+  <p class="live" style="color:var(--mute);margin-top:12px">Borde punteado: integración simulada (MDASH y Perception, con datos ficticios). Todo lo demás corre en Azure con alertas reales del repo de laboratorio.</p>
+ </div>
+</section>
+
+<style>
+.low{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:20px;align-items:start}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--mute);font-weight:600;font-size:13px;border-bottom:1px solid var(--line);padding:8px 6px}
+td{border-bottom:1px solid var(--line);padding:8px 6px;vertical-align:top}
+tbody tr{cursor:pointer}tbody tr:hover,tbody tr.sel{background:var(--hi)}
+.org{font-size:12px;padding:1px 6px;border-radius:4px;border:1px solid var(--line);white-space:nowrap}
+.org.webhook{border-color:var(--up);color:var(--up)}
+.trace{padding:16px 18px;position:sticky;top:12px}
+.trace ol{list-style:none;margin:12px 0 0;padding:0}
+.trace li{position:relative;padding:0 0 12px 24px;font-size:14px;overflow-wrap:anywhere}
+.trace li::before{content:"";position:absolute;left:4px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--up)}
+.trace li::after{content:"";position:absolute;left:8px;top:17px;bottom:0;width:2px;background:var(--line)}
+.trace li:last-child::after{display:none}
+.trace li.skip::before{background:var(--line)}
+.trace li b{display:block;font-family:"Red Hat Display",sans-serif}
+.trace .muted{color:var(--mute)}
+.hint{color:var(--mute);font-size:14px}
+@media(max-width:900px){.low{grid-template-columns:1fr}.trace{position:static}}
+@media(max-width:600px){.stack-t thead{display:none}.stack-t tr{display:grid;padding-block:8px}.stack-t td{display:flex;justify-content:space-between;gap:10px;border:0;padding:2px 0}.stack-t td::before{content:attr(data-l);color:var(--mute);font-size:12px}}
+</style>
+<section class="band" style="padding-top:0">
+ <div class="wrap low">
+  <div>
+   <h2 style="font-size:24px;margin-bottom:4px">Alertas en el pipeline</h2>
+   <p class="hint" id="filtro">Toca una estación para filtrar; toca una alerta para ver su camino.</p>
+   <div class="panel scroll" style="padding:2px 10px"><table class="stack-t"><thead><tr><th>Hallazgo</th><th>Origen</th><th>Fuente</th><th>CWE</th><th>GHAS → Agente</th><th>Auditoría</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </div>
+  <aside class="panel trace" id="trace"><h2 style="font-size:20px">Recorrido</h2><p class="hint">Elige una alerta.</p></aside>
+ </div>
+</section>
+
+<script>
+{
+const ORDER = ['repo', 'fuentes', 'mdash', 'ingreso', 'normalizar', 'enriquecer', 'perception', 'piso', 'mapear', 'debatir', 'reglas', 'salidas'];
+const LANES = [['Origen', ['repo', 'fuentes', 'mdash']], ['Ingreso', ['ingreso']], ['Agente', ['normalizar', 'enriquecer', 'perception', 'piso', 'mapear', 'debatir', 'reglas']], ['Salidas', ['salidas']]];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const pill = p => `<span class="pill ${esc(p)}">${esc(p)}</span>`;
+const $ = id => document.getElementById(id);
+let D = null, alc = 'auto', sel = null, filt = null, timer = null;
+
+const passes = (t, st) => {
+  if (st === 'mdash') return !!t.notas.mdash;
+  if (st === 'perception') return !!t.notas.perception;
+  if (st === 'piso') return !!t.piso;
+  if (st === 'debatir') return !t.omitidos.includes('debatir');
+  if (st === 'mapear') return !t.omitidos.includes('mapear');
+  if (st === 'reglas') return t.cambio !== 0;
+  if (st === 'salidas') return !!t.auditoria_hash;
+  return true;
+};
+const onPath = (t, st) => !!t.notas[st] && !(t.omitidos.includes(st));
+
+const drawFlow = () => {
+  const S = Object.fromEntries(D.etapas.map(s => [s.id, s]));
+  const T = sel && D.trazas.find(t => t.id === sel);
+  $('flow').innerHTML = LANES.map(([name, ids]) => `<div class="lane ${name === 'Agente' ? 'agente' : ''}"><h2>${esc(name)}</h2><div class="stack">${ids.map(id => {
+    const s = S[id]; if (!s) return '';
+    const cls = ['st', s.real ? '' : 'sim', T ? (onPath(T, id) ? 'on' : 'off') : '', filt === id ? 'filt' : ''].join(' ');
+    const txt = T ? (T.notas[id] || (T.omitidos.includes(id) ? 'Omitido' : 'No aplica a esta alerta')) : s.detalle;
+    return `<button type="button" class="${cls}" data-st="${esc(id)}" aria-pressed="${filt === id}"><h3>${esc(s.titulo)}<span class="tag">${s.real ? 'real' : 'simulado'}</span></h3><div class="num">${esc(s.cifra)}<small>${esc(s.unidad)}</small></div><p>${esc(txt)}</p></button>`;
+  }).join('')}</div></div>`).join('');
+};
+
+const drawRows = () => {
+  const list = D.trazas.filter(t => !filt || passes(t, filt));
+  $('filtro').textContent = filt ? `Filtrado por «${D.etapas.find(s => s.id === filt).titulo}»: ${list.length} de ${D.trazas.length}. Toca la estación otra vez para quitar el filtro.` : 'Toca una estación para filtrar; toca una alerta para ver su camino.';
+  $('rows').innerHTML = list.map(t => `<tr tabindex="0" data-id="${esc(t.id)}" class="${t.id === sel ? 'sel' : ''}"><td data-l="Hallazgo"><b>${esc(t.id)}</b><br><span class="hint">${esc(t.title)}</span></td><td data-l="Origen"><span class="org ${esc(t.origen)}">${t.origen === 'webhook' ? 'webhook real' : 'ejemplo'}</span></td><td data-l="Fuente">${esc(t.fuentes.join(' + '))}</td><td data-l="CWE" class="nw">${esc(t.cwe)}</td><td data-l="GHAS → Agente" class="nw">${pill(t.prioridad_antes)} → ${pill(t.prioridad)}</td><td data-l="Auditoría" class="nw">${t.auditoria_hash ? esc(t.auditoria_hash.slice(0, 10)) + '…' : '<span class="hint">—</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="hint">Ninguna alerta pasa por esta estación.</td></tr>';
+};
+
+const drawTrace = () => {
+  const t = sel && D.trazas.find(x => x.id === sel);
+  if (!t) { $('trace').innerHTML = '<h2 style="font-size:20px">Recorrido</h2><p class="hint">Elige una alerta.</p>'; return; }
+  const S = Object.fromEntries(D.etapas.map(s => [s.id, s]));
+  $('trace').innerHTML = `<h2 style="font-size:20px">Recorrido de ${esc(t.id)}</h2><p class="hint" style="margin:4px 0 0">${esc(t.title)} · ${esc(t.app_id || 'sin app')} · ${pill(t.prioridad_antes)} → ${pill(t.prioridad)}${t.html_url ? ` · <a href="${esc(t.html_url)}">ver en GitHub</a>` : ''}</p><ol>${ORDER.filter(id => S[id]).map(id => {
+    const n = t.notas[id], skip = !n || t.omitidos.includes(id);
+    return `<li class="${skip ? 'skip' : ''}"><b>${esc(S[id].titulo)}${S[id].real ? '' : ' (simulado)'}</b><span class="${skip ? 'muted' : ''}">${esc(n || 'No aplica a esta alerta')}</span></li>`;
+  }).join('')}</ol>${t.recibido ? `<p class="hint">Webhook recibido: ${esc(t.recibido)}</p>` : ''}${t.auditoria_hash ? `<p class="hint" style="overflow-wrap:anywhere">Hash de auditoría: ${esc(t.auditoria_hash)}</p>` : ''}`;
+};
+
+const draw = () => { drawFlow(); drawRows(); drawTrace(); };
+
+const load = async () => {
+  try {
+    const r = await fetch('api/pipeline?alcance=' + encodeURIComponent(alc));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    D = await r.json();
+    if (sel && !D.trazas.some(t => t.id === sel)) sel = null;
+    if (!sel) { const w = D.trazas.find(t => t.origen === 'webhook' && t.credito) || D.trazas[0]; sel = w ? w.id : null; }
+    const solo = D.meta.solo_webhook;
+    document.querySelectorAll('[data-alc]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.alc === 'webhook') === solo)));
+    const now = new Date();
+    $('live').innerHTML = `En vivo · <b>${esc(D.meta.webhook_total)}</b> eventos de webhook · ${esc(D.meta.visibles)} hallazgos visibles · política ${esc(D.meta.politica)} · actualizado ${esc(now.toLocaleTimeString())}`;
+    draw();
+  } catch (e) { $('live').textContent = 'No se pudo actualizar: ' + e.message; }
+};
+
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-alc]'); if (a) { alc = a.dataset.alc; sel = null; filt = null; load(); return; }
+  const s = e.target.closest('[data-st]'); if (s) { filt = filt === s.dataset.st ? null : s.dataset.st; draw(); return; }
+  const r = e.target.closest('tr[data-id]'); if (r) { sel = r.dataset.id; draw(); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('tr[data-id]')) { sel = e.target.dataset.id; draw(); } });
+
+load();
+timer = setInterval(load, 15000);
+}
+</script>
+</body>
+</html>
