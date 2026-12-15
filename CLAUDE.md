@@ -30,7 +30,7 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 ```bash
 pip install -r requirements.txt
 pip install -r requirements-dev.txt
-python -m pytest -q tests                         # deben pasar 46
+python -m pytest -q tests                         # deben pasar 47
 uvicorn app.main:app --reload --port 8000         # local: http://localhost:8000
 python -m triage run && python -m triage demo     # salidas estáticas en out/
 ```

@@ -48,3 +48,10 @@ def test_reclasificar_alerta_trivy_guardada_con_el_parser_anterior():
     assert a["kind"] == "dependency" and a["cve"] == "CVE-2020-14343" and a["package"] == "PyYAML"
     iac = {**vieja, "rule": "KSV-0014"}
     assert reclasificar(iac) is iac
+
+
+def test_titulo_de_trivy_iac_es_legible():
+    from triage.webhook import reclasificar
+    a = {"source": "Trivy", "kind": "iac", "rule": "AZU-0010",
+         "title": "Artifact: infra/main.tf\nType: terraform\nVulnerability AZU-0010\nSeverity: HIGH\nMessage: Storage account allows public access"}
+    assert reclasificar(a)["title"] == "AZU-0010: Storage account allows public access"

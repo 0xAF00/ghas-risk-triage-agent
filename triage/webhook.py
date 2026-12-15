@@ -104,6 +104,13 @@ def _cwe_externo(tool: str, rule: dict, kb: dict) -> tuple[str, str | None]:
 
 TRIVY_CVE = re.compile(r"^(CVE-\d{4}-\d+|GHSA-[\w-]+)$", re.I)
 TRIVY_PKG = re.compile(r"Package:\s*(\S+)")
+TRIVY_MSG = re.compile(r"Message:\s*(.+)")
+
+
+def _trivy_titulo(rid: str, msg: str, desc: str = "") -> str:
+    """Trivy pone un bloque 'Artifact/Type/Vulnerability/Message' en el mensaje: se deja solo la frase útil."""
+    m = TRIVY_MSG.search(msg or "")
+    return _clean(f'{rid}: {(m.group(1) if m else desc or msg).strip()}', 200)
 
 
 def _trivy(rule: dict, inst: dict, alert: dict, sev: str, base: dict, repo_gh: str, number, loc: dict) -> dict | None:
@@ -131,7 +138,11 @@ def reclasificar(a: dict) -> dict:
     """Aplica el parser vigente a una alerta guardada en la auditoría (se usa al reconstruir el feed).
     Hoy cubre Trivy: antes de su parser propio, sus CVE entraban como IaC. Usa solo datos que ya estaban en la
     alerta (regla y mensaje original); no consulta GitHub. La auditoría original no se toca."""
-    if a.get("source") != "Trivy" or a.get("kind") != "iac" or not TRIVY_CVE.match(str(a.get("rule") or "")):
+    if a.get("source") != "Trivy" or a.get("kind") != "iac":
+        return a
+    if not TRIVY_CVE.match(str(a.get("rule") or "")):
+        if "Message:" in (a.get("title") or ""):
+            return {**a, "title": _trivy_titulo(a.get("rule") or "", a["title"])}
         return a
     msg = a.get("title") or ""
     pkg = (TRIVY_PKG.search(msg) or [None, None])[1]
@@ -164,6 +175,10 @@ def parse_event(event: str, payload: dict, kb: dict) -> dict | None:
             if t:
                 return t
         kind, cwe_ext = _cwe_externo(tool, rule, kb)
+        if tool.lower() == "trivy":
+            rule = {**rule, "description": _trivy_titulo(str(rule.get("id") or ""), (inst.get("message") or {}).get("text") or "",
+                                                         rule.get("description") or "")}
+            inst = {**inst, "message": {"text": rule["description"]}}
         if kind == "iac" and not rule.get("security_severity_level"):
             sev = (kb.get("reglas_externas") or {}).get("iac_severidad_sin_dato", "medium")
         return {**base, "ref": f"GH-CS-{repo_gh}-{number}", "source": tool,

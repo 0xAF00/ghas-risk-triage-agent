@@ -110,7 +110,8 @@ def build(results: dict, kb: dict, feed: list[dict], solo_webhook: bool, azure: 
     refs = {x["alerta"]["ref"] for x in feed}
     fs = [f for f in results["hallazgos"] if not solo_webhook or _origin(f, refs) == "webhook"]
     alertas = sum(len(f["refs"]) for f in fs)
-    por_fuente = Counter(l["source"] for f in fs for l in f["locations"])
+    canon = {n.lower(): n for n, _, _ in HERRAMIENTAS}
+    por_fuente = Counter(canon.get(l["source"].lower(), l["source"]) for f in fs for l in f["locations"])
 
     herramientas = [{"nombre": n, "revisa": r, "estado": e, "alertas": por_fuente.get(n, 0)} for n, r, e in HERRAMIENTAS]
     otras = [s for s in por_fuente if s not in {h[0] for h in HERRAMIENTAS}]
