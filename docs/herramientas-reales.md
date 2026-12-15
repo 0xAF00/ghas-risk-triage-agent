@@ -35,10 +35,22 @@ condición ABAC del desplegador solo permitía AcrPull, Key Vault Secrets User y
 
 ## Conector de GitHub en Defender for Cloud
 
-Defender for Cloud → Configuración del entorno → Agregar entorno → GitHub. Recurso del conector en
-`rg-appsec-ghas-triage-mvp` (se borra con el teardown). La GitHub App "Microsoft Security DevOps" se instala
-**solo en `ghas-triage-lab`**. Solo el plan gratuito (CSPM básico); Defender CSPM (attack paths, código a runtime)
-tiene trial de 30 días y después cobra por recurso: no se activa sin pedirlo.
+Creado el 2026-12-15: conector `gh-ghas-triage-lab` (East US) en `rg-appsec-ghas-triage-mvp`, así que se borra con
+el teardown. Funcionó con la cuenta personal `0xAF00` aunque la guía habla de organizaciones. La app de GitHub de
+DevOps security quedó autorizada e instalada por el usuario; descubrimiento limitado a las organizaciones existentes.
+La capacidad "Defender CSPM" (escaneo sin agente, "gratis durante la preview") quedó **apagada**: al salir de la
+preview cobraría por recurso. Las recomendaciones de DevOps tardan horas en aparecer; el agente las toma solas en
+el siguiente refresco (id de recurso `.../repos/ghas-triage-lab`).
+
+## Resultado de la primera corrida real (2026-12-15)
+
+- 56 alertas reales (CodeQL 4, Bandit 3, Dependabot 7, Checkov 42) → 54 hallazgos: Bandit se deduplicó con
+  CodeQL en la inyección SQL y en la de comandos.
+- Azure: el agente se ve a sí mismo (`ca-ghastri-agent`) con ingress externo abierto a internet. El lab no tiene
+  recurso en Azure, así que sus hallazgos se quedan con el AS-IS y la vista lo dice.
+- Brecha de gobierno: las 42 alertas de IaC quedan en P2 porque la política no distingue IaC que no está
+  desplegado. Propuesta para decidir (cambia `policies.yaml`, no se aplica sin aprobación): bajar un nivel a IaC
+  cuando Azure confirma que no hay recurso desplegado para ese repo, y agrupar por archivo + CWE.
 
 ## Para encender MDASH y Perception reales
 
