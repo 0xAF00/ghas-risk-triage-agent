@@ -22,7 +22,7 @@ from triage.ingest import parse_sarif_doc
 from triage.kb import load_kb
 from triage.resumen import build as build_resumen
 from triage.pipeline_view import build as build_pipeline
-from triage.webhook import DeliveryCache, WebhookError, parse_event, verify_signature
+from triage.webhook import DeliveryCache, WebhookError, parse_event, verify_signature, reclasificar
 from triage.workitem import ado_patch
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -50,6 +50,7 @@ def _rehydrate_feed() -> int:
             a = rec.get("alerta_datos")
             if not a or a.get("ref") in seen or len(FEED) >= FEED.maxlen:
                 continue
+            a = reclasificar(a)
             seen.add(a["ref"])
             FEED.append({"alerta": a, "hallazgo": rec.get("hallazgo"), "prioridad": rec.get("prioridad"),
                          "prioridad_ghas": rec.get("prioridad_ghas"), "sla_dias": rec.get("sla_dias"),

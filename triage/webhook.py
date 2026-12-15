@@ -127,6 +127,19 @@ def _trivy(rule: dict, inst: dict, alert: dict, sev: str, base: dict, repo_gh: s
     return None
 
 
+def reclasificar(a: dict) -> dict:
+    """Aplica el parser vigente a una alerta guardada en la auditoría (se usa al reconstruir el feed).
+    Hoy cubre Trivy: antes de su parser propio, sus CVE entraban como IaC. Usa solo datos que ya estaban en la
+    alerta (regla y mensaje original); no consulta GitHub. La auditoría original no se toca."""
+    if a.get("source") != "Trivy" or a.get("kind") != "iac" or not TRIVY_CVE.match(str(a.get("rule") or "")):
+        return a
+    msg = a.get("title") or ""
+    pkg = (TRIVY_PKG.search(msg) or [None, None])[1]
+    return {**a, "kind": "dependency", "cwe": "CWE-1395", "cve": a["rule"], "package": pkg, "scope": "runtime",
+            "epss": None, "title": f'{pkg or "paquete"}: {a["rule"]} (Trivy)', "line": None,
+            "reclasificado": "parser Trivy 2026-12-15"}
+
+
 def parse_event(event: str, payload: dict, kb: dict) -> dict | None:
     """Evento de GitHub → alerta cruda, o None si la acción no abre una alerta."""
     if event not in EVENTS:

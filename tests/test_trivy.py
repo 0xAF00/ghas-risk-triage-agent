@@ -37,3 +37,14 @@ def test_configuracion_de_trivy_es_iac_y_secreto_es_secreto():
     s = parse_event("code_scanning_alert", _trivy(62, "aws-access-key-id", ["secret", "security"], "app/config.py",
                     desc="AWS Access Key ID"), kb)
     assert s["kind"] == "secret" and s["validity"] == "unknown"
+
+
+def test_reclasificar_alerta_trivy_guardada_con_el_parser_anterior():
+    from triage.webhook import reclasificar
+    vieja = {"ref": "GH-CS-ghas-triage-lab-70", "source": "Trivy", "kind": "iac", "rule": "CVE-2020-14343",
+             "cwe": "CWE-16", "severity": "critical", "repo": "ghas-triage-lab", "file": "requirements.txt", "line": 1,
+             "title": "Package: PyYAML\nInstalled Version: 5.3.1\nVulnerability CVE-2020-14343"}
+    a = reclasificar(vieja)
+    assert a["kind"] == "dependency" and a["cve"] == "CVE-2020-14343" and a["package"] == "PyYAML"
+    iac = {**vieja, "rule": "KSV-0014"}
+    assert reclasificar(iac) is iac
