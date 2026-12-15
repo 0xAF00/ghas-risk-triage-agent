@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 
 from .pipeline import PRIO, _n, _p
+from .integrations import summary as integrations_summary
 
 PESO = {"P1": 10, "P2": 5, "P3": 2, "P4": 1}
 
@@ -121,6 +122,7 @@ def build_results(alerts: list[dict], findings: list[dict], kb: dict, data_dir: 
         "palanca": leverage(findings, kb),
         "impacto": impact(findings, kb),
         "sombra": shadow_metrics(findings, data_dir / "shadow" / "analyst_labels.yaml"),
+        "integraciones": integrations_summary(alerts, findings, kb),
         "hallazgos": findings,
     }
 

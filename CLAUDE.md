@@ -8,6 +8,9 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 ## Estructura
 - `triage/` motor: `ingest` → `pipeline` (normalizar, enriquecer, pisos, mapear, motor de reglas) → `debate` → `outputs`; `engine.py` = punto de entrada y escenarios what-if.
 - `app/main.py` app web en vivo (FastAPI): `/`, `/healthz`, `/api/results`, `/api/simulate`, `/api/upload-sarif`, `/api/webhook/github`, `/api/webhook/feed`, `/api/webhook/results`, `/api/docs`.
+- `triage/integrations.py` MDASH y Microsoft Perception **simulados** (datos en `data/integraciones/`): MDASH aporta
+  validación de explotabilidad (no cambia el puntaje; "no alcanzable" solo marca revisión), Perception aporta
+  exposición observada (peor caso frente al AS-IS) y drift. Integración real: `docs/integraciones.md`.
 - `triage/webhook.py` (eventos GHAS firmados → alertas), `triage/audit.py` (auditoría encadenada, local o Blob WORM), `triage/workitem.py` (vista previa ADO).
 - `infra/main.bicep` infraestructura de Azure; `docs/mvp-azure.md` alcance y despliegue.
 - `web/template.html` página de la demo (los datos se inyectan en `/*__RESULTS__*/null`).
@@ -17,7 +20,7 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 ```bash
 pip install -r requirements.txt
 pip install -r requirements-dev.txt
-python -m pytest -q tests                         # deben pasar 17
+python -m pytest -q tests                         # deben pasar 20
 uvicorn app.main:app --reload --port 8000         # local: http://localhost:8000
 python -m triage run && python -m triage demo     # salidas estáticas en out/
 ```
@@ -42,6 +45,8 @@ reportar la política que bloquea y proponer alternativas (otra suscripción de 
 ## Reglas para Claude Code en este repo
 - No cambiar `data/kb/policies.yaml` (pisos, tope de crédito) sin pedirlo el usuario: es gobierno, no se aprende.
 - No commitear secretos, `.env` ni salidas de `out/`.
+- MDASH y Perception son simulados: no llamar a Defender, Exposure Management ni Perception. Mantener sus
+  contratos (SARIF con propiedad `mdash`; señales por repo) para que la integración real los reemplace.
 - No llamar a la API de GitHub: el MVP solo **recibe** webhooks firmados de un repo de laboratorio (sin código del banco).
 - En Azure, solo Managed Identity: nada de PATs, access keys, usuario admin de ACR ni connection strings.
 - No bloquear (lock) la política WORM en la demo: impediría borrar el grupo de recursos.

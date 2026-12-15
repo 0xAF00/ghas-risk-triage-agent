@@ -1,0 +1,141 @@
+{
+ "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+ "version": "2.1.0",
+ "runs": [
+  {
+   "tool": {
+    "driver": {
+     "name": "MDASH"
+    }
+   },
+   "properties": {
+    "repository": "contoso-bank/pagos-api"
+   },
+   "results": [
+    {
+     "ruleId": "race-condition-double-spend",
+     "level": "error",
+     "message": {
+      "text": "Condición de carrera en la confirmación de transferencias permite doble débito/crédito"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main/java/cb/pagos/ConfirmacionService.java"
+        },
+        "region": {
+         "startLine": 134
+        }
+       }
+      }
+     ],
+     "properties": {
+      "ref": "MD-202",
+      "security-severity": "9.1",
+      "tags": [
+       "security",
+       "external/cwe/cwe-362"
+      ],
+      "mdash": {
+       "veredicto": "confirmado",
+       "etapa": "prove",
+       "ruta": "pagos-api/publica",
+       "evidencia": "Dos confirmaciones concurrentes del mismo token acreditaron dos veces en el entorno de prueba"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "tool": {
+    "driver": {
+     "name": "MDASH"
+    }
+   },
+   "properties": {
+    "repository": "contoso-bank/onboarding-api"
+   },
+   "results": [
+    {
+     "ruleId": "state-parameter-tampering",
+     "level": "error",
+     "message": {
+      "text": "El estado de verificación biométrica se toma de un parámetro del cliente: se puede saltar la validación"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main/java/cb/onb/VerificacionController.java"
+        },
+        "region": {
+         "startLine": 77
+        }
+       }
+      }
+     ],
+     "properties": {
+      "ref": "MD-203",
+      "security-severity": "8.1",
+      "tags": [
+       "security",
+       "external/cwe/cwe-284"
+      ],
+      "mdash": {
+       "veredicto": "confirmado",
+       "etapa": "validate",
+       "ruta": "onboarding-api/publica",
+       "evidencia": "Agentes de debate coincidieron en que el flujo es alcanzable desde la API pública"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "tool": {
+    "driver": {
+     "name": "MDASH"
+    }
+   },
+   "properties": {
+    "repository": "contoso-bank/reportes-batch"
+   },
+   "results": [
+    {
+     "ruleId": "path-injection",
+     "level": "error",
+     "message": {
+      "text": "Ruta de archivo construida con parámetro del job"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main/java/cb/rep/Exportador.java"
+        },
+        "region": {
+         "startLine": 77
+        }
+       }
+      }
+     ],
+     "properties": {
+      "ref": "MD-204",
+      "security-severity": "6.5",
+      "tags": [
+       "security",
+       "external/cwe/cwe-22"
+      ],
+      "mdash": {
+       "veredicto": "no_alcanzable",
+       "etapa": "validate",
+       "ruta": null,
+       "evidencia": "El parámetro solo proviene de la configuración del job firmada en el despliegue; ninguna entrada externa lo alcanza"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

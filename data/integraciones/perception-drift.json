@@ -1,0 +1,13 @@
+{
+ "_fuente": "Microsoft Perception (simulado): cambio detectado frente al AS-IS",
+ "visto": "2026-12-15",
+ "senales": {
+  "reportes-batch": {
+   "expuesto_internet": true,
+   "datos_sensibles": [
+    "personal"
+   ],
+   "ruta_ataque": "Internet → Application Gateway (regla nueva /descargas) → reportes-batch → archivos con datos de clientes"
+  }
+ }
+}

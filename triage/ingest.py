@@ -45,6 +45,7 @@ def parse_sarif_doc(doc: dict, ref_prefix: str = "UP") -> list[dict]:
                 "title": r["message"]["text"],
                 "file": loc["artifactLocation"]["uri"],
                 "line": loc.get("region", {}).get("startLine"),
+                "validacion": props.get("mdash"),
             })
     return alerts
 

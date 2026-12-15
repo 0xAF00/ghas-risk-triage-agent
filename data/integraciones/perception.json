@@ -1,0 +1,38 @@
+{
+ "_fuente": "Microsoft Perception (simulado para la demo; no es una exportación real)",
+ "visto": "2026-12-14",
+ "senales": {
+  "pagos-api": {
+   "expuesto_internet": true,
+   "datos_sensibles": [
+    "financiero",
+    "personal"
+   ],
+   "ruta_ataque": "Internet → Cloudflare → NGINXaaS → APIM → pagos-api → base de pagos"
+  },
+  "pagos-worker": {
+   "expuesto_internet": false,
+   "datos_sensibles": [
+    "financiero"
+   ],
+   "ruta_ataque": "pagos-worker → pagos-api (east-west, sin NetworkPolicy)"
+  },
+  "onboarding-api": {
+   "expuesto_internet": true,
+   "datos_sensibles": [
+    "personal"
+   ],
+   "ruta_ataque": "Internet → Cloudflare → NGINXaaS → APIM → onboarding-api"
+  },
+  "onboarding-web": {
+   "expuesto_internet": true,
+   "datos_sensibles": [],
+   "ruta_ataque": "Internet → Cloudflare → NGINXaaS → onboarding-web"
+  },
+  "reportes-batch": {
+   "expuesto_internet": false,
+   "datos_sensibles": [],
+   "ruta_ataque": null
+  }
+ }
+}

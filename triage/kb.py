@@ -7,6 +7,8 @@ from pathlib import Path
 
 import yaml
 
+from .integrations import load_perception
+
 
 def _yaml(path: Path) -> dict:
     with path.open(encoding="utf-8") as fh:
@@ -69,5 +71,6 @@ def load_kb(data_dir: str | Path) -> dict:
         "kev": set(_json(d / "intel" / "kev.json")["cves"]),
         "epss": _json(d / "intel" / "epss.json")["scores"],
         "runtime": _json(d / "context" / "runtime.json"),
+        "perception": load_perception(d / "integraciones" / "perception.json"),
         "impacto": _yaml(d / "kb" / "impacto.yaml")["supuestos"] if (d / "kb" / "impacto.yaml").exists() else None,
     }

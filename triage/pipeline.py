@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 
 from .debate import run_debate
+from .integrations import apply_mdash, apply_perception
 
 SEV_ORDER = {"low": 1, "medium": 2, "high": 3, "critical": 4}
 PRIO = ["P1", "P2", "P3", "P4"]
@@ -30,6 +31,7 @@ def normalize(alerts: list[dict], kb: dict) -> list[dict]:
         if a["repo"] not in f["repos"]:
             f["repos"].append(a["repo"])
         f["locations"].append({"repo": a["repo"], "file": a["file"], "line": a["line"], "source": a["source"], "ref": a["ref"]})
+        f["validaciones"].append(a.get("validacion"))
         if SEV_ORDER[a["severity"]] > SEV_ORDER[f["severity"]]:
             f["severity"] = a["severity"]
         f["normalizacion"].append(motivo)
@@ -63,10 +65,14 @@ def normalize(alerts: list[dict], kb: dict) -> list[dict]:
             "validity": a.get("validity"), "secret_type": a.get("secret_type"),
             "locations": [{"repo": a["repo"], "file": a["file"], "line": a["line"], "source": a["source"], "ref": a["ref"]}],
             "normalizacion": [],
+            "validaciones": [a.get("validacion")],
             "steps": [],
         })
     for f in findings:
         detalle = "; ".join(f["normalizacion"]) or "Hallazgo único, formato SARIF canónico"
+        md = apply_mdash(f)
+        if md:
+            detalle += ". " + md
         f["steps"].append({"paso": "Normalizar", "resultado": f'{len(f["refs"])} alerta(s) → 1 hallazgo', "detalle": detalle})
     return findings
 
@@ -93,6 +99,7 @@ def enrich(f: dict, kb: dict) -> None:
         f.update({"app_id": None, "app_nombre": "Sin onboarding", "tier": "desconocido", "exposicion": "desconocida",
                   "dato": [], "regulacion": [], "rutas": [], "amenazas": []})
         ruta_nota = "repo sin app-id"
+    perc = apply_perception(f, kb)
     f["en_produccion"] = any(r in kb["runtime"]["en_produccion"] for r in f["repos"])
     f["kev"] = bool(f.get("cve") and f["cve"] in kb["kev"])
     f["epss"] = kb["epss"].get(f.get("cve")) if f.get("cve") else None
@@ -102,8 +109,10 @@ def enrich(f: dict, kb: dict) -> None:
                f'dato: {", ".join(f["dato"]) or "—"} · rutas: {rutas_txt}'
                + (f" · {ruta_nota}" if ruta_nota else "")
                + (f' · KEV: sí' if f["kev"] else "")
-               + (f' · EPSS {f["epss"]:.2f}' if f["epss"] is not None else ""))
-    f["steps"].append({"paso": "Enriquecer", "resultado": f'{f["repos"][0]} → {f["app_id"] or "sin app-id"}', "detalle": detalle})
+               + (f' · EPSS {f["epss"]:.2f}' if f["epss"] is not None else "")
+               + (f" · {perc}" if perc else ""))
+    res = f'{f["repos"][0]} → {f["app_id"] or "sin app-id"}' + (" · drift" if f["drift"] else "")
+    f["steps"].append({"paso": "Enriquecer", "resultado": res, "detalle": detalle})
     _ = pol
 
 
@@ -258,4 +267,13 @@ def build_rationale(f: dict) -> str:
             parts.append("Ningún control de la línea base mitiga este CWE en sus rutas.")
     if f["amenazas"]:
         parts.append("Amenaza: " + ", ".join(t["id"] for t in f["amenazas"]) + ".")
+    elif f["app_id"] and f["kind"] == "code":
+        parts.append("Amenaza no modelada: retroalimentar el threat model de la app.")
+    md = f.get("mdash") or {}
+    if md.get("veredicto") == "confirmado":
+        parts.append(f'MDASH confirmó la explotación (etapa {md["etapa"]}).')
+    elif md.get("veredicto") == "no_alcanzable":
+        parts.append("MDASH lo considera no alcanzable: revisión de AppSec antes de cerrarlo; la prioridad se mantiene.")
+    if f.get("drift"):
+        parts.append("Drift detectado por Perception: actualizar el onboarding de la app.")
     return " ".join(parts)

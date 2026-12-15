@@ -13,3 +13,5 @@ patrones:
   CWE-307:  CB-PAT-API-09 · Bloqueo progresivo + MFA step-up
   CWE-798:  CB-PAT-SEC-01 · Rotación inmediata + carga desde Vault
   CWE-1395: CB-PAT-SCA-01 · Actualizar dependencia a versión corregida
+  CWE-362:  CB-PAT-TRX-01 · Idempotencia y bloqueo transaccional en operaciones monetarias
+  CWE-284:  CB-PAT-API-06 · Estado de verificación solo del lado del servidor

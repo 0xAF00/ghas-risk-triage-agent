@@ -36,6 +36,9 @@ def _attack(f: dict, c: dict, kb: dict) -> list[dict]:
         if r["id"] in cubiertas:
             continue
         texto = f'La ruta {r["id"]} ({r["tipo"]}: {" → ".join(r["capas"])}) no pasa por {c["capa"]}: el atacante llega sin el control.'
+        md = f.get("mdash") or {}
+        if md.get("veredicto") == "confirmado" and md.get("ruta") == r["id"]:
+            texto += f' MDASH lo reprodujo por esta ruta (etapa {md["etapa"]}).'
         if r["tipo"] == "east-west" and netpol.get("estado") == "aplicado":
             bypasses.append({"id": "BYP-RUTA-ALTERNA", "texto": texto, "refutado": True,
                              "refutacion": f'CB-AKS-NETPOL-01 aplicada en {f["app_id"]} (verificada {netpol["verificado"]}): la ruta no es alcanzable.',

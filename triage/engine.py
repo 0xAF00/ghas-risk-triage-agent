@@ -1,10 +1,12 @@
 """Punto de entrada único del flujo, con escenarios what-if para la demo en vivo."""
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 from pathlib import Path
 
-from .ingest import load_alerts
+from .ingest import load_alerts, parse_sarif_doc
+from .integrations import overlay_perception
 from .kb import load_kb, load_kb_pack
 from .outputs import build_results
 from .pipeline import normalize, process
@@ -19,6 +21,8 @@ SCENARIOS = {
     "casos_2025_2026": "Cargar 9 casos reales 2025-2026 (banca móvil, core, batch, intranet)",
     "cf_nextmw_bloqueo": "Casos 2025-26: pasar la regla Cloudflare de Next.js a bloqueo y probarla",
     "apim_soap_reprueba": "Casos 2025-26: repetir la prueba purple de SOAP en APIM interno",
+    "mdash_scan": "MDASH (simulado) escanea 3 repos: 2 hallazgos que GHAS no vio y 1 que no es alcanzable",
+    "perception_drift": "Perception (simulado) ve reportes-batch expuesto a internet y con datos personales",
 }
 
 PACK = "casos_2025_2026"
@@ -80,7 +84,11 @@ def run(data_dir: str | Path, scenarios: list[str] | None = None, extra_alerts: 
     kb = load_kb(data_dir)
     pack_alerts = load_pack(kb, data_dir / "casos") if PACK in scenarios else []
     apply_scenarios(kb, scenarios)
+    if "perception_drift" in scenarios:
+        overlay_perception(kb, data_dir / "integraciones" / "perception-drift.json")
     alerts = load_alerts(data_dir / "findings") + [dict(a) for a in pack_alerts]
+    if "mdash_scan" in scenarios:
+        alerts += parse_sarif_doc(json.loads((data_dir / "integraciones" / "mdash-scan.sarif").read_text(encoding="utf-8")))
     alerts += [dict(EXTRA_ALERTS[s]) for s in scenarios if s in EXTRA_ALERTS]
     alerts += list(extra_alerts or [])
     findings = process(normalize(alerts, kb), kb)

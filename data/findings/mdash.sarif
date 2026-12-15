@@ -36,7 +36,13 @@
       "tags": [
        "security",
        "external/cwe/cwe-89"
-      ]
+      ],
+      "mdash": {
+       "veredicto": "confirmado",
+       "etapa": "prove",
+       "ruta": "pagos-api/interna",
+       "evidencia": "Entrada de prueba reprodujo la inyección llamando desde pagos-worker, sin pasar por Cloudflare ni APIM"
+      }
      }
     }
    ]

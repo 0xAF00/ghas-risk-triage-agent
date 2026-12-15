@@ -112,6 +112,25 @@ button:focus-visible,tr:focus-visible,.row:focus-visible{outline:3px solid var(-
 </section>
 
 <style>
+.src{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}
+.src .panel{padding:16px;border-top:4px solid var(--line)}
+.src .gh{border-top-color:var(--ink)}.src .md{border-top-color:var(--up)}.src .pc{border-top-color:var(--down)}
+.src h3{font-size:19px;margin-bottom:2px}
+.src .rol{font-size:14px;color:var(--mute);margin:0 0 10px}
+.src dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:15px}
+.src dt{font:700 22px/1.1 "Red Hat Display",sans-serif;text-align:right;font-variant-numeric:tabular-nums}
+.src dd{margin:0;align-self:center}
+.src .nota{display:block;font-size:13px;color:var(--mute);margin-top:10px}
+</style>
+<section class="band" style="padding-top:8px">
+ <div class="wrap">
+  <h2>Tres fuentes, una decisión</h2>
+  <p class="lead">GHAS encuentra, MDASH prueba si es explotable y Perception muestra cómo está expuesto hoy. El agente decide con el KB del banco; ninguna fuente sola cambia la política.</p>
+  <div class="src" id="src"></div>
+ </div>
+</section>
+
+<style>
 .imp{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
 .imp .panel{padding:16px}
 .imp b{display:block;font:700 clamp(28px,3.4vw,38px)/1.1 "Red Hat Display",sans-serif}
@@ -232,6 +251,8 @@ const SCN = {
   casos_2025_2026: 'Cargar 9 casos reales 2025-2026 (banca móvil, core, batch, intranet)',
   cf_nextmw_bloqueo: 'Casos 2025-26: regla Cloudflare de Next.js a bloqueo y probada',
   apim_soap_reprueba: 'Casos 2025-26: repetir la prueba purple SOAP en APIM interno',
+  mdash_scan: 'MDASH escanea 3 repos: 2 hallazgos que GHAS no vio y 1 no alcanzable',
+  perception_drift: 'Perception ve reportes-batch expuesto a internet y con datos personales',
 };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pn = p => +String(p).slice(1);
@@ -247,7 +268,8 @@ const drawTabs = () => {
   const a = R.apps.find(x => x.app_id === app);
   $('rows').innerHTML = a.hallazgos.map(id => { const f = F[id]; const el = f.creditos.find(c => c.elegible);
     const why = f.piso ? 'Piso: ' + f.piso : el ? 'Crédito: ' + el.control : f.creditos.length ? 'Crédito denegado' : f.app_id ? 'Sin control aplicable' : 'Requiere onboarding';
-    return `<tr tabindex="0" data-id="${esc(id)}"><td data-l="ID" class="nw"><b>${esc(id)}</b></td><td data-l="Hallazgo">${esc(f.title)}</td><td data-l="CWE" class="nw">${esc(f.cwe)}</td><td data-l="Repos">${esc(f.repos.join(', '))}</td><td data-l="GHAS">${pill(f.prioridad_antes)}</td><td data-l="Agente">${pill(f.prioridad)}</td><td data-l="SLA" class="nw">${esc(f.sla_dias)} días</td><td data-l="Por qué" class="why">${esc(why)}</td></tr>`; }).join('');
+    const tags = [f.mdash ? (f.mdash.veredicto === 'confirmado' ? 'MDASH: explotable' : 'MDASH: no alcanzable, revisar') : '', f.drift && f.drift.length ? 'Perception: drift' : ''].filter(Boolean);
+    return `<tr tabindex="0" data-id="${esc(id)}"><td data-l="ID" class="nw"><b>${esc(id)}</b></td><td data-l="Hallazgo">${esc(f.title)}</td><td data-l="CWE" class="nw">${esc(f.cwe)}</td><td data-l="Repos">${esc(f.repos.join(', '))}</td><td data-l="GHAS">${pill(f.prioridad_antes)}</td><td data-l="Agente">${pill(f.prioridad)}</td><td data-l="SLA" class="nw">${esc(f.sla_dias)} días</td><td data-l="Por qué" class="why">${esc([why, ...tags].join(' · '))}</td></tr>`; }).join('');
   mark();
 };
 
@@ -260,7 +282,7 @@ const show = (id, scroll) => {
     return `<li class="${skip ? 'skip' : ''}${hit ? ' hit' : ''}"><b>${esc(st.paso)}</b><span class="r">${esc(st.resultado)}</span><p>${esc(st.detalle)}</p></li>`;
   }).join('');
   $('debate').innerHTML = f.debate.length ? f.debate.map(t => `<div class="msg ${esc(t.rol)}"><b>${esc(t.rol)} · ${esc(t.control)}</b>${esc(t.texto)}</div>`).join('') : `<p class="tag">${esc(f.piso ? 'Resuelto por piso: no se debate.' : 'Sin control candidato: no se debate.')}</p>`;
-  const facts = [['Prioridad', `${f.prioridad} · SLA ${f.sla_dias} días`], ['Sustento', f.sustento_llm || f.sustento], ['Remediación', f.patron || '—'], ['Alertas origen', f.locations.map(l => `${l.ref} ${l.repo}/${l.file}${l.line ? ':' + l.line : ''}`).join(' · ')]];
+  const facts = [['Prioridad', `${f.prioridad} · SLA ${f.sla_dias} días`], ['Sustento', f.sustento_llm || f.sustento], ['Remediación', f.patron || '—'], ...(f.mdash ? [['MDASH', (f.mdash.veredicto === 'confirmado' ? `Explotación confirmada (etapa ${f.mdash.etapa})` : 'No alcanzable: revisión de AppSec, sin bajar la prioridad') + `. ${f.mdash.evidencia}`]] : []), ...(f.perception ? [['Perception', (f.drift && f.drift.length ? 'Drift: ' + f.drift.join('; ') : 'Confirma el AS-IS') + (f.perception.rutas_ataque.length ? `. Ruta observada: ${f.perception.rutas_ataque[0]}` : '')]] : []), ['Alertas origen', f.locations.map(l => `${l.ref} ${l.repo}/${l.file}${l.line ? ':' + l.line : ''}`).join(' · ')]];
   $('facts').innerHTML = facts.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('');
   mark();
   if (scroll) $('expediente').scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'});
@@ -296,6 +318,16 @@ const render = res => {
   ].map(([v, l]) => `<div class="metric"><div class="big">${esc(v)}</div><span>${esc(l)}</span></div>`).join('');
   const srt = [...s.filas].sort((a, b) => a.coincide - b.coincide);
   $('srows').innerHTML = srt.map(r => `<tr tabindex="0" data-id="${esc(r.id)}"><td data-l="ID" class="nw"><b>${esc(r.id)}</b></td><td data-l="Agente">${pill(r.agente)}</td><td data-l="Analista">${pill(r.analista)}</td><td data-l="Revisión">${r.coincide ? '<span class="tag">Coincide</span>' : `<b>${esc(r.revision ? r.revision.clasificacion : 'Pendiente')}</b> <span class="why">${esc(r.direccion)}. ${esc(r.revision ? r.revision.detalle : '')}</span>`}</td></tr>`).join('');
+  const G = R.integraciones;
+  if (G && $('src')) {
+    const ghasAlerts = R.meta.alertas_recibidas - G.mdash.alertas;
+    const card = (cls, t, rol, rows, sim) => `<div class="panel ${cls}"><h3>${esc(t)}</h3><p class="rol">${esc(rol)}</p><dl>${rows.map(([v, l]) => `<dt>${esc(v)}</dt><dd>${esc(l)}</dd>`).join('')}</dl>${sim ? '<span class="nota">Simulado con datos ficticios: mismo contrato que la integración real, sin llamar a su API.</span>' : ''}</div>`;
+    $('src').innerHTML = [
+      card('gh', 'GitHub Advanced Security', 'Encuentra: CodeQL, Dependabot y secret scanning', [[ghasAlerts, 'alertas de entrada'], [R.meta.hallazgos, 'hallazgos tras deduplicar y agrupar']], false),
+      card('md', 'MDASH', 'Prueba: valida alcance y explotabilidad con agentes', [[G.mdash.confirman_ghas, 'hallazgos de GHAS con explotación confirmada'], [G.mdash.unicas, 'hallazgos que GHAS no vio'], [G.mdash.no_alcanzables, 'marcados no alcanzables, para revisión']], true),
+      card('pc', 'Microsoft Perception', 'Observa: exposición y datos sensibles en runtime', [[G.perception.repos_observados, 'repos observados'], [G.perception.hallazgos_con_drift, 'hallazgos con drift frente al AS-IS'], [G.perception.repos_con_drift.length, 'repos con drift' + (G.perception.repos_con_drift.length ? ': ' + G.perception.repos_con_drift.join(', ') : '')]], true),
+    ].join('');
+  }
   const I = R.impacto;
   $('impacto').hidden = !I;
   if (I) {
