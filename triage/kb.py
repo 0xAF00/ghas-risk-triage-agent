@@ -56,7 +56,8 @@ def load_kb(data_dir: str | Path) -> dict:
     apps = _yaml(d / "kb" / "apps.yaml")["apps"]
     controls = _yaml(d / "kb" / "controls.yaml")["controls"]
     policies = _yaml(d / "kb" / "policies.yaml")
-    patterns = _yaml(d / "kb" / "patterns.yaml")["patrones"]
+    _pat = _yaml(d / "kb" / "patterns.yaml")
+    patterns = _pat["patrones"]
 
     _controls_dates(controls)
 
@@ -67,6 +68,7 @@ def load_kb(data_dir: str | Path) -> dict:
         "controls": {c["id"]: c for c in controls},
         "policies": policies,
         "patterns": patterns,
+        "patterns_iac": _pat.get("patrones_iac") or {},
         "repo_index": repo_index,
         "today": _as_date(policies["fecha_corte"]),
         "kev": set(_json(d / "intel" / "kev.json")["cves"]),

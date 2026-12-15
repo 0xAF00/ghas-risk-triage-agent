@@ -24,3 +24,8 @@ patrones:
   CWE-693:  CB-PAT-IAC-04 · Soft delete, purge protection y retención
   CWE-311:  CB-PAT-IAC-05 · Cifrado con clave administrada por el cliente donde aplique
   CWE-16:   CB-PAT-IAC-06 · Línea base de hardening de la plataforma (Azure Policy / Kyverno)
+# Cuando el mismo CWE significa otra cosa en infraestructura (p. ej. CWE-284 = acceso de red público, no BOLA),
+# el patrón de IaC tiene prioridad para hallazgos de Checkov/IaC.
+patrones_iac:
+  CWE-284:  CB-PAT-IAC-07 · Red privada por defecto (private endpoint, sin acceso público, NSG / NetworkPolicy)
+  CWE-798:  CB-PAT-IAC-08 · Secretos en Key Vault con referencia por identidad, nunca en la plantilla

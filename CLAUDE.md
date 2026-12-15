@@ -28,7 +28,7 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 ```bash
 pip install -r requirements.txt
 pip install -r requirements-dev.txt
-python -m pytest -q tests                         # deben pasar 36
+python -m pytest -q tests                         # deben pasar 42
 uvicorn app.main:app --reload --port 8000         # local: http://localhost:8000
 python -m triage run && python -m triage demo     # salidas estáticas en out/
 ```
@@ -51,7 +51,9 @@ Si la suscripción tiene políticas que bloquean ingress público, ACR Tasks o l
 reportar la política que bloquea y proponer alternativas (otra suscripción de sandbox, o ingress interno + VPN).
 
 ## Reglas para Claude Code en este repo
-- No cambiar `data/kb/policies.yaml` (pisos, tope de crédito) sin pedirlo el usuario: es gobierno, no se aprende.
+- No cambiar `data/kb/policies.yaml` (pisos, tope de crédito, reglas de rebaja) sin pedirlo el usuario: es gobierno, no se aprende.
+  Cada cambio aprobado deja su registro con sustento en `docs/decision-*.md` (ej. `docs/decision-regla-iac.md`).
+- Una señal simulada (MDASH, Perception) nunca sirve de evidencia para una regla de gobierno, ni a favor ni en contra.
 - No commitear secretos, `.env` ni salidas de `out/`.
 - MDASH y Perception siguen simulados hasta tener un tenant con Defender XDR (ver `docs/herramientas-reales.md`).
   Mantener sus contratos (SARIF con propiedad `mdash`; señales por repo) para que la integración real los reemplace.

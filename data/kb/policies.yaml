@@ -1,6 +1,6 @@
 # Política de priorización (versionada; NO la aprende el agente)
 schema_version: "0.1"
-version: pol-2026.12-v1
+version: pol-2026.12-v2       # v2: REGLA-IAC-SIN-DESPLIEGUE (aprobada por J. Rivero, 2026-12-15)
 fecha_corte: 2026-12-02        # "hoy" para evaluar vencimientos en la demo
 
 puntaje_base:                  # severidad GHAS
@@ -48,3 +48,23 @@ reglas_fijas:
     prioridad: P3
   - id: REGLA-SIN-ONBOARDING
     descripcion: Repo sin app-id — sin crédito por controles y exposición desconocida
+
+# Rebajas por evidencia (no por controles). Comparten el tope de crédito: un hallazgo nunca baja
+# más de credito.tope_total_niveles sumando controles y estas reglas. Ningún piso se rebaja.
+reglas_rebaja:
+  - id: REGLA-IAC-SIN-DESPLIEGUE
+    descripcion: >-
+      Configuración insegura en IaC de un repo sin runtime observado. La exposición del perfil de la app
+      no aplica a una plantilla que no está desplegada.
+    aplica_a: [iac]
+    niveles: 1
+    excluye_severidad: [critical]          # una plantilla crítica se atiende igual, desplegada o no
+    sustento_requerido:                    # TODAS deben cumplirse; si falta una, no hay rebaja
+      - lectura_azure_vigente              # Resource Graph real (Managed Identity) con estado ok...
+      - sin_recurso_con_tag_repo           # ...y ningún recurso con tag repo=<repo> en la suscripción
+      - fuera_de_runtime_en_produccion     # el repo no figura en runtime.en_produccion del KB
+      - perception_sin_exposicion          # si hay señal de Perception, no ve el repo expuesto
+    vigencia_lectura_horas: 24
+    revision: >-
+      Si el repo se despliega (aparece un recurso con su tag), la regla deja de aplicar sola en la
+      siguiente lectura y el hallazgo vuelve a su prioridad sin rebaja.

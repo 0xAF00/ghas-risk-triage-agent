@@ -20,7 +20,10 @@ def load_perception(path: Path) -> dict:
     if not path.exists():
         return {"senales": {}}
     doc = json.loads(path.read_text(encoding="utf-8"))
-    return {"fuente": doc.get("_fuente"), "visto": doc.get("visto"), "senales": doc.get("senales", {})}
+    # Origen explícito: una señal simulada se muestra pero no sirve de evidencia para reglas de gobierno.
+    simulado = doc.get("simulado", "simulado" in (doc.get("_fuente") or "").lower())
+    return {"fuente": doc.get("_fuente"), "visto": doc.get("visto"), "senales": doc.get("senales", {}),
+            "simulado": bool(simulado)}
 
 
 def overlay_perception(kb: dict, path: Path) -> None:
@@ -65,6 +68,7 @@ def apply_perception(f: dict, kb: dict) -> str:
     if nuevos and f["app_id"]:
         f["drift"].append(f'datos: Perception ve {", ".join(nuevos)} y el perfil de riesgo dice {", ".join(f["dato"]) or "—"}')
     f["perception"] = {"expuesto_internet": expuesto, "datos_sensibles": datos, "rutas_ataque": rutas,
+                       "simulado": kb["perception"].get("simulado", True),
                        "visto": kb["perception"].get("visto"), "drift": list(f["drift"])}
     if f["drift"]:
         return "Perception: DRIFT frente al AS-IS → " + "; ".join(f["drift"]) + ". Se usa el peor caso para la exposición y se pide actualizar el onboarding"

@@ -1,6 +1,7 @@
 """Lógica de procesamiento: normalizar → enriquecer → pisos → mapear → debatir → motor de reglas."""
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from pathlib import PurePosixPath
 
 from . import azure_runtime, ssvc
@@ -114,7 +115,7 @@ def enrich(f: dict, kb: dict) -> None:
                  "payload de GitHub" if f.get("epss_payload") is not None and f.get("cve") not in kb["epss"] else
                  "extracto estático"),
     }
-    f["patron"] = kb["patterns"].get(f["cwe"])
+    f["patron"] = ((kb.get("patterns_iac") or {}).get(f["cwe"]) if f["kind"] == "iac" else None) or kb["patterns"].get(f["cwe"])
     rutas_txt = ", ".join(f'{r["id"]} ({r["tipo"]}: {" → ".join(r["capas"])})' for r in f["rutas"]) or "—"
     detalle = (f'App: {f["app_id"] or "—"} · tier {f["tier"]} · exposición {f["exposicion"]} · '
                f'dato: {", ".join(f["dato"]) or "—"} · rutas: {rutas_txt}'
@@ -189,6 +190,43 @@ def score(f: dict, kb: dict) -> tuple[int, list[str]]:
     return pts, trace
 
 
+def check_rebaja(f: dict, kb: dict) -> tuple[dict | None, str]:
+    """Reglas de rebaja por evidencia. Devuelve (regla, explicación). Sin sustento completo no hay rebaja."""
+    pol = kb["policies"]
+    for r in pol.get("reglas_rebaja") or []:
+        if f["kind"] not in r["aplica_a"]:
+            continue
+        if f["severity"] in (r.get("excluye_severidad") or []):
+            return None, f'{r["id"]} no aplica: severidad {f["severity"]} excluida por la política'
+        faltan = []
+        az = kb.get("azure") or {}
+        vigente = az.get("estado") == "ok"
+        if vigente and az.get("visto") not in (None, "prueba"):
+            try:
+                visto = datetime.strptime(az["visto"], "%Y-%m-%d %H:%M UTC").replace(tzinfo=timezone.utc)
+                vigente = datetime.now(timezone.utc) - visto <= timedelta(hours=r.get("vigencia_lectura_horas", 24))
+            except ValueError:
+                vigente = False
+        if not vigente:
+            faltan.append("lectura real de Azure vigente")
+        elif (f.get("azure") or {}).get("observado"):
+            faltan.append("ausencia de runtime (Azure ve recursos con el tag del repo)")
+        if f.get("en_produccion"):
+            faltan.append("que el repo no esté en producción según el KB")
+        perc = f.get("perception") or {}
+        nota = ""
+        if perc.get("expuesto_internet"):
+            if perc.get("simulado", True):
+                nota = " (Perception es simulado: su señal no cuenta como evidencia, ni a favor ni en contra)"
+            else:
+                faltan.append("que Perception no vea el repo expuesto")
+        if faltan:
+            return None, f'{r["id"]} sin sustento completo, no se rebaja. Falta: {"; ".join(faltan)}{nota}'
+        return r, (f'{r["id"]}: Azure Resource Graph ({az.get("visto")}) no tiene ningún recurso con tag '
+                   f'repo={f["repos"][0]} y el repo no figura en producción{nota}')
+    return None, ""
+
+
 def points_to_priority(pts: int, kb: dict) -> str:
     for p in PRIO:
         if pts >= kb["policies"]["puntaje_a_prioridad"][p]:
@@ -207,6 +245,8 @@ def process(findings: list[dict], kb: dict) -> list[dict]:
         f["creditos"] = []
         f["acciones_palanca"] = []
         f["regla_fija"] = None
+        f["regla_rebaja"] = None
+        f["regla_rebaja_detalle"] = None
 
         if piso:
             ruta_ids = {r["id"] for r in f["rutas"]}
@@ -245,10 +285,17 @@ def process(findings: list[dict], kb: dict) -> list[dict]:
                 elegibles = []
                 f["steps"].append({"paso": "Debatir", "resultado": "Omitido", "detalle": "No hay control candidato: no se debate."})
             credito = min(max((c["niveles"] for c in elegibles), default=0), pol["credito"]["tope_total_niveles"])
-            f["prioridad"] = _p(_n(base_p) + credito)
+            regla, regla_txt = check_rebaja(f, kb)
+            f["regla_rebaja"] = regla["id"] if regla else None
+            f["regla_rebaja_detalle"] = regla_txt or None
+            rebaja = min(max(credito, regla["niveles"] if regla else 0), pol["credito"]["tope_total_niveles"])
+            f["prioridad"] = _p(_n(base_p) + rebaja)
             det = f'Puntaje {pts} ({"; ".join(trace)}) → {base_p}'
             if credito:
                 det += f'; crédito −{credito} nivel por {elegibles[0]["control"]} (tope {pol["credito"]["tope_total_niveles"]}) → {f["prioridad"]}'
+            if regla_txt:
+                det += f'; {regla_txt}' + (f' → −{rebaja} nivel (tope compartido con el crédito) → {f["prioridad"]}' if regla and not credito else
+                                           " (ya bajó por crédito; el tope no permite sumar)" if regla else "")
             if not f["app_id"]:
                 det += "; marcado: requiere onboarding"
             f["steps"].append({"paso": "Motor de reglas", "resultado": f["prioridad"], "detalle": det})
@@ -278,6 +325,8 @@ def build_rationale(f: dict) -> str:
             parts.append(f'Sin crédito por {c["control"]}: {c["motivo"].rstrip(".")}.')
         if not f["creditos"] and f["app_id"]:
             parts.append("Ningún control de la línea base mitiga este CWE en sus rutas.")
+        if f.get("regla_rebaja_detalle"):
+            parts.append(f["regla_rebaja_detalle"].rstrip(".") + ".")
     if f["amenazas"]:
         parts.append("Amenaza: " + ", ".join(t["id"] for t in f["amenazas"]) + ".")
     elif f["app_id"] and f["kind"] in ("code", "iac"):
