@@ -1,0 +1,26 @@
+# Despliegue del laboratorio con malas configuraciones A PROPÓSITO. NO SE APLICA a ningún clúster.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ghas-triage-lab
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: ghas-triage-lab }
+  template:
+    metadata:
+      labels: { app: ghas-triage-lab }
+    spec:
+      hostNetwork: true
+      containers:
+        - name: api
+          image: ghas-triage-lab:latest
+          ports: [{ containerPort: 5000 }]
+          securityContext:
+            privileged: true
+            allowPrivilegeEscalation: true
+            runAsUser: 0
+          env:
+            - name: DB_PASSWORD
+              value: "no-es-real-solo-laboratorio"

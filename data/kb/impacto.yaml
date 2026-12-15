@@ -5,5 +5,6 @@ supuestos:
     dependency: 8
     code: 12
     secret: 4
+    iac: 6
   costo_hora_usd: 30            # costo cargado de una hora de desarrollador (referencial)
   fuente: "Estimación del equipo AppSec para la demo; reemplazar por la mediana real de ADO en el piloto."

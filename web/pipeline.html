@@ -117,8 +117,8 @@ tbody tr{cursor:pointer}tbody tr:hover,tbody tr.sel{background:var(--hi)}
 
 <script>
 {
-const ORDER = ['repo', 'fuentes', 'mdash', 'ingreso', 'normalizar', 'enriquecer', 'perception', 'piso', 'mapear', 'debatir', 'reglas', 'salidas'];
-const LANES = [['Origen', ['repo', 'fuentes', 'mdash']], ['Ingreso', ['ingreso']], ['Agente', ['normalizar', 'enriquecer', 'perception', 'piso', 'mapear', 'debatir', 'reglas']], ['Salidas', ['salidas']]];
+const ORDER = ['repo', 'fuentes', 'mdash', 'ingreso', 'normalizar', 'enriquecer', 'perception', 'azure', 'piso', 'mapear', 'debatir', 'reglas', 'salidas'];
+const LANES = [['Origen', ['repo', 'fuentes', 'mdash']], ['Ingreso', ['ingreso']], ['Agente', ['normalizar', 'enriquecer', 'perception', 'azure', 'piso', 'mapear', 'debatir', 'reglas']], ['Salidas', ['salidas']]];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const pill = p => `<span class="pill ${esc(p)}">${esc(p)}</span>`;
 const $ = id => document.getElementById(id);
@@ -127,6 +127,7 @@ let D = null, alc = 'auto', sel = null, filt = null, timer = null;
 const passes = (t, st) => {
   if (st === 'mdash') return !!t.notas.mdash;
   if (st === 'perception') return !!t.notas.perception;
+  if (st === 'azure') return !!t.notas.azure;
   if (st === 'piso') return !!t.piso;
   if (st === 'debatir') return !t.omitidos.includes('debatir');
   if (st === 'mapear') return !t.omitidos.includes('mapear');

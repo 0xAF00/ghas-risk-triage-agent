@@ -14,6 +14,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
+from triage import azure_runtime
 from triage.engine import SCENARIOS, diff, run
 from triage.audit import AuditLog, decision_record
 from triage.ingest import parse_sarif_doc
@@ -56,6 +57,7 @@ def _rehydrate_feed() -> int:
 
 
 _rehydrate_feed()
+azure_runtime.start_background()
 
 
 def _page(results: dict) -> str:
@@ -76,7 +78,7 @@ def home() -> str:
 def healthz() -> dict:
     return {"ok": True, "hallazgos": len(BASE["hallazgos"]), "webhook": bool(os.environ.get("GITHUB_WEBHOOK_SECRET")),
             "auditoria": "blob" if os.environ.get("AUDIT_STORAGE_ACCOUNT") else "local",
-            "alertas_webhook": len(FEED)}
+            "alertas_webhook": len(FEED), "azure_runtime": azure_runtime.current()["estado"]}
 
 
 @app.get("/api/escenarios")
@@ -168,6 +170,12 @@ def webhook_results() -> JSONResponse:
     return JSONResponse(json.loads(json.dumps(r, default=str)))
 
 
+@app.get("/api/azure-runtime")
+def azure_runtime_api() -> dict:
+    """Lo que el agente observa hoy en Azure (Resource Graph + Defender for Cloud), por repo."""
+    return azure_runtime.current()
+
+
 @app.get("/pipeline", response_class=HTMLResponse)
 def pipeline_page() -> str:
     return PIPELINE_PAGE
@@ -179,4 +187,4 @@ def pipeline_api(alcance: str = "auto") -> JSONResponse:
     feed = list(FEED)
     solo = alcance == "webhook" or (alcance == "auto" and bool(feed))
     r = run(DATA, extra_alerts=[x["alerta"] for x in feed])
-    return JSONResponse(json.loads(json.dumps(build_pipeline(r, feed, AUDIT.where(), solo), default=str)))
+    return JSONResponse(json.loads(json.dumps(build_pipeline(r, feed, AUDIT.where(), solo, azure_runtime.current()), default=str)))

@@ -1,0 +1,39 @@
+name: Bandit + Checkov
+
+# Buscadores adicionales a CodeQL: Bandit (Python) y Checkov (Terraform, Dockerfile, Kubernetes).
+# Suben SARIF a code scanning; GitHub dispara code_scanning_alert y el agente los prioriza como cualquier alerta.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar buscadores
+        run: pip install "bandit[sarif]==1.9.4" "checkov==3.4.15"
+      - name: Bandit
+        run: bandit -r app -f sarif -o bandit.sarif || true
+      - name: Checkov
+        run: checkov -d . --framework terraform,dockerfile,kubernetes -o sarif --output-file-path checkov-out --soft-fail --quiet
+      - uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: bandit.sarif
+          category: bandit
+      - uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: checkov-out/results_sarif.sarif
+          category: checkov

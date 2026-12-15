@@ -85,6 +85,23 @@ def _repo(payload: dict, kb: dict) -> tuple[str, str]:
     return name, name
 
 
+def _cwe_externo(tool: str, rule: dict, kb: dict) -> tuple[str, str | None]:
+    """(kind, CWE) para buscadores sin CWE en su SARIF, según data/kb/reglas_externas.yaml (gobierno)."""
+    reglas = kb.get("reglas_externas") or {}
+    iac = {t.lower() for t in reglas.get("herramientas_iac", [])}
+    rid = str(rule.get("id") or "")
+    if tool.lower() in iac:
+        texto = f'{rid} {rule.get("description") or ""} {rule.get("name") or ""}'.lower()
+        for entrada in reglas.get("iac_palabras", []):
+            if any(p.lower() in texto for p in entrada["palabras"]):
+                return "iac", entrada["cwe"]
+        return "iac", reglas.get("iac_por_defecto", "CWE-16")
+    if tool.lower() == "bandit":
+        test_id = next((t for t in (rid, *rid.split(":"), *rid.split("/")) if t[:1] == "B" and t[1:].isdigit()), "")
+        return "code", (reglas.get("bandit") or {}).get(test_id)
+    return "code", None
+
+
 def parse_event(event: str, payload: dict, kb: dict) -> dict | None:
     """Evento de GitHub → alerta cruda, o None si la acción no abre una alerta."""
     if event not in EVENTS:
@@ -103,8 +120,12 @@ def parse_event(event: str, payload: dict, kb: dict) -> dict | None:
         sev = rule.get("security_severity_level") or SEVERITY.get(rule.get("severity"), "medium")
         inst = alert.get("most_recent_instance") or {}
         loc = inst.get("location") or {}
-        return {**base, "ref": f"GH-CS-{repo_gh}-{number}", "source": _clean((alert.get("tool") or {}).get("name"), 60) or "CodeQL",
-                "kind": "code", "rule": _clean(rule.get("id"), 120), "cwe": cwe,
+        tool = _clean((alert.get("tool") or {}).get("name"), 60) or "CodeQL"
+        kind, cwe_ext = _cwe_externo(tool, rule, kb)
+        if kind == "iac" and not rule.get("security_severity_level"):
+            sev = (kb.get("reglas_externas") or {}).get("iac_severidad_sin_dato", "medium")
+        return {**base, "ref": f"GH-CS-{repo_gh}-{number}", "source": tool,
+                "kind": kind, "rule": _clean(rule.get("id"), 120), "cwe": cwe or cwe_ext,
                 "severity": SEVERITY.get(sev, "medium"),
                 "title": _clean((inst.get("message") or {}).get("text") or rule.get("description")),
                 "file": _clean(loc.get("path"), 200) or "desconocido", "line": loc.get("start_line")}

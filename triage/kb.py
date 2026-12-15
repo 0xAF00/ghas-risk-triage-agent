@@ -7,6 +7,7 @@ from pathlib import Path
 
 import yaml
 
+from . import azure_runtime
 from .integrations import load_perception
 
 
@@ -72,5 +73,7 @@ def load_kb(data_dir: str | Path) -> dict:
         "epss": _json(d / "intel" / "epss.json")["scores"],
         "runtime": _json(d / "context" / "runtime.json"),
         "perception": load_perception(d / "integraciones" / "perception.json"),
+        "azure": azure_runtime.current(),
+        "reglas_externas": _yaml(d / "kb" / "reglas_externas.yaml") if (d / "kb" / "reglas_externas.yaml").exists() else {},
         "impacto": _yaml(d / "kb" / "impacto.yaml")["supuestos"] if (d / "kb" / "impacto.yaml").exists() else None,
     }

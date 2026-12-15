@@ -1,0 +1,45 @@
+name: MDASH (Defender CLI)
+
+# Escaneo agéntico real con codename MDASH. APAGADO hasta tener:
+#   - un tenant con Microsoft Defender XDR (p. ej. trial de Microsoft 365 E5) aprobado para la preview,
+#   - Foundry con GPT-5.4 y GPT-5.4-Mini conectado en el portal de Defender,
+#   - una app registrada para el Defender CLI y sus credenciales como secretos del repo,
+#   - la variable del repo MDASH_ENABLED=true.
+# El SARIF resultante sube a code scanning con la categoría "mdash"; el agente lo recibe por el webhook.
+on:
+  workflow_dispatch:
+    inputs:
+      severidad:
+        description: "Severidad mínima (low, medium, high, critical)"
+        default: "low"
+
+permissions:
+  contents: read
+
+jobs:
+  mdash:
+    if: vars.MDASH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      DEFENDER_ASPM_TENANT_ID: ${{ secrets.DEFENDER_ASPM_TENANT_ID }}
+      DEFENDER_ASPM_CLIENT_ID: ${{ secrets.DEFENDER_ASPM_CLIENT_ID }}
+      DEFENDER_ASPM_CLIENT_SECRET: ${{ secrets.DEFENDER_ASPM_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descargar Defender CLI
+        run: |
+          curl -fL -o defender "https://cli.dfd.security.azure.com/public/v2/latest/Defender_linux-x64"
+          chmod +x defender
+      - name: Enviar escaneo MDASH y esperar el SARIF
+        run: |
+          JOB=$(./defender scan ai-scan submit . --severity "${{ inputs.severidad }}" | sed -n 's/.*Job submitted: *//p')
+          test -n "$JOB"
+          ./defender status wait "$JOB" -o mdash.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: mdash.sarif
+          category: mdash

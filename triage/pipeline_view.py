@@ -14,11 +14,20 @@ STEP_TO_STAGE = {"Normalizar": "normalizar", "Enriquecer": "enriquecer", "¿Piso
 SOURCE_LABEL = {"CodeQL": "CodeQL", "Dependabot": "Dependabot", "Secret scanning": "Secret scanning", "MDASH": "MDASH"}
 
 
+def _azure_nota(a: dict) -> str:
+    if not a.get("observado"):
+        return "Sin recurso en Azure con el tag repo: se mantiene el AS-IS"
+    rec = "; ".join(f'{x["nombre"]}: {x["detalle"]}' for x in a["recursos"]) or "sin recursos de runtime"
+    if a.get("recomendaciones"):
+        rec += f' · Defender for Cloud: {len(a["recomendaciones"])} recomendación(es), p. ej. "{a["recomendaciones"][0]["nombre"]}"'
+    return rec
+
+
 def _origin(f: dict, webhook_refs: set[str]) -> str:
     return "webhook" if any(r in webhook_refs for r in f["refs"]) else "archivo"
 
 
-def build(results: dict, feed: list[dict], audit_where: str, solo_webhook: bool) -> dict:
+def build(results: dict, feed: list[dict], audit_where: str, solo_webhook: bool, azure: dict | None = None) -> dict:
     webhook_refs = {x["alerta"]["ref"] for x in feed}
     feed_by_ref = {x["alerta"]["ref"]: x for x in feed}
     fs = [f for f in results["hallazgos"] if not solo_webhook or _origin(f, webhook_refs) == "webhook"]
@@ -45,6 +54,8 @@ def build(results: dict, feed: list[dict], audit_where: str, solo_webhook: bool)
         if f.get("perception"):
             p = f["perception"]
             notas["perception"] = ("Drift: " + "; ".join(p["drift"])) if p.get("drift") else "Confirma el AS-IS"
+        if f.get("azure"):
+            notas["azure"] = _azure_nota(f["azure"])
         if f.get("mdash"):
             notas["mdash"] = f'{f["mdash"]["veredicto"]} (etapa {f["mdash"]["etapa"]})'
         wh = next((feed_by_ref[r] for r in f["refs"] if r in feed_by_ref), None)
@@ -68,6 +79,17 @@ def build(results: dict, feed: list[dict], audit_where: str, solo_webhook: bool)
     drift = [f for f in fs if f.get("drift")]
     perc = [f for f in fs if f.get("perception")]
     md = [f for f in fs if f.get("mdash")]
+    azure = azure or {"estado": "deshabilitado", "senales": {}}
+    az_obs = [f for f in fs if (f.get("azure") or {}).get("observado")]
+    if azure.get("estado") == "ok":
+        repos_az = sorted(azure.get("senales", {}))
+        az_det = (f'{len(az_obs)} hallazgos con runtime observado · repos en Azure: {", ".join(repos_az) or "ninguno"}'
+                  f' · {sum(len(s["recomendaciones"]) for s in azure["senales"].values())} recomendaciones de Defender'
+                  f' · visto {azure.get("visto")}')
+    elif azure.get("estado") == "error":
+        az_det = f'Error al consultar Azure; se usa el AS-IS ({azure.get("error")})'
+    else:
+        az_det = "Deshabilitado (AZURE_RUNTIME_SIGNALS≠1): se usa el AS-IS"
     wh_items = [x for x in feed if not solo_webhook or x["alerta"]["ref"] in {r for f in fs for r in f["refs"]}]
 
     stages = [
@@ -94,6 +116,8 @@ def build(results: dict, feed: list[dict], audit_where: str, solo_webhook: bool)
         {"id": "perception", "grupo": "Agente", "titulo": "Perception", "real": False,
          "cifra": len(perc), "unidad": "observados",
          "detalle": f"{len(drift)} con drift frente al AS-IS"},
+        {"id": "azure", "grupo": "Agente", "titulo": "Exposición Azure", "real": True,
+         "cifra": len(az_obs), "unidad": "con runtime", "detalle": az_det},
         {"id": "piso", "grupo": "Agente", "titulo": "¿Piso?", "real": True,
          "cifra": sum(1 for f in fs if f["piso"]), "unidad": "por piso",
          "detalle": " · ".join(f"{k} {v}" for k, v in Counter(f["piso"] for f in fs if f["piso"]).items()) or "ninguno"},

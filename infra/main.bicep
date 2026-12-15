@@ -43,6 +43,16 @@ param auditRetentionDays int = 1
 @description('Crear/actualizar la política WORM. El script la aplica solo en la primera fase para no reescribirla.')
 param configureWorm bool = true
 
+@description('true: el pipeline asigna a la app Reader y Security Reader sobre el grupo (requiere el bootstrap actualizado). false: se asignan a mano una vez (ver docs/herramientas-reales.md).')
+param grantRuntimeRead bool = false
+
+@description('1 = el agente lee la exposición real en Azure (Resource Graph + Defender for Cloud) con su Managed Identity.')
+@allowed([ '0', '1' ])
+param azureRuntimeSignals string = '1'
+
+@description('Repo de GitHub cuyo runtime es esta Container App (tag repo, convención del onboarding).')
+param appRepoTag string = 'ghas-risk-triage-agent'
+
 param tags object = {
   proyecto: 'ghas-triage-mvp'
   datos: 'ficticios'
@@ -64,6 +74,8 @@ var roles = {
   acrPull: '7f951dda-4ed3-4680-a7ca-43fe172d538d'
   kvSecretsUser: '4633458b-17de-408a-b874-0445c86b69e6'
   blobDataContributor: 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
+  reader: 'acdd72a7-3385-48ef-bd42-f606fba81ae7'
+  securityReader: '39bc4728-0917-49c7-9d2c-d95423bc2eb4'
 }
 
 // ---------------------------------------------------------------- Identidad de la app (C-credencial única)
@@ -189,6 +201,25 @@ resource auditWrite 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
+// Lectura de exposición real (Resource Graph + Defender for Cloud): solo el grupo de recursos, nada en la suscripción.
+resource runtimeReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (grantRuntimeRead) {
+  name: guid(resourceGroup().id, uami.id, roles.reader)
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.reader)
+    principalId: uami.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource runtimeSecReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (grantRuntimeRead) {
+  name: guid(resourceGroup().id, uami.id, roles.securityReader)
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.securityReader)
+    principalId: uami.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
 // ---------------------------------------------------------------- Entorno de Container Apps
 resource env 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: names.env
@@ -219,7 +250,7 @@ var ipRules = empty(myIp) ? [] : concat(myIpRules, githubRules)
 resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
   name: names.app
   location: location
-  tags: tags
+  tags: union(tags, { repo: appRepoTag })
   identity: {
     type: 'UserAssigned'
     userAssignedIdentities: { '${uami.id}': {} }
@@ -252,6 +283,8 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
             { name: 'AUDIT_STORAGE_ACCOUNT', value: st.name }
             { name: 'AUDIT_CONTAINER', value: auditContainer.name }
             { name: 'AZURE_CLIENT_ID', value: uami.properties.clientId }
+            { name: 'AZURE_RUNTIME_SIGNALS', value: azureRuntimeSignals }
+            { name: 'AZURE_SUBSCRIPTION_ID', value: subscription().subscriptionId }
           ]
           probes: [
             { type: 'Liveness', httpGet: { path: '/healthz', port: 8000 }, periodSeconds: 30 }

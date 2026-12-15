@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import PurePosixPath
 
+from . import azure_runtime
 from .debate import run_debate
 from .integrations import apply_mdash, apply_perception
 
@@ -42,7 +43,7 @@ def normalize(alerts: list[dict], kb: dict) -> list[dict]:
         for f in findings:
             if f["kind"] != a["kind"] or f["cwe"] != a["cwe"]:
                 continue
-            if a["kind"] == "code":
+            if a["kind"] in ("code", "iac"):
                 same_place = any(
                     l["repo"] == a["repo"] and l["file"] == a["file"] and abs((l["line"] or 0) - (a["line"] or 0)) <= 5
                     for l in f["locations"])
@@ -100,6 +101,7 @@ def enrich(f: dict, kb: dict) -> None:
                   "dato": [], "regulacion": [], "rutas": [], "amenazas": []})
         ruta_nota = "repo sin app-id"
     perc = apply_perception(f, kb)
+    az = azure_runtime.apply(f, kb)
     f["en_produccion"] = any(r in kb["runtime"]["en_produccion"] for r in f["repos"])
     f["kev"] = bool(f.get("cve") and f["cve"] in kb["kev"])
     f["epss"] = kb["epss"].get(f.get("cve")) if f.get("cve") else None
@@ -110,7 +112,8 @@ def enrich(f: dict, kb: dict) -> None:
                + (f" · {ruta_nota}" if ruta_nota else "")
                + (f' · KEV: sí' if f["kev"] else "")
                + (f' · EPSS {f["epss"]:.2f}' if f["epss"] is not None else "")
-               + (f" · {perc}" if perc else ""))
+               + (f" · {perc}" if perc else "")
+               + (f" · {az}" if az else ""))
     res = f'{f["repos"][0]} → {f["app_id"] or "sin app-id"}' + (" · drift" if f["drift"] else "")
     f["steps"].append({"paso": "Enriquecer", "resultado": res, "detalle": detalle})
     _ = pol
@@ -267,7 +270,7 @@ def build_rationale(f: dict) -> str:
             parts.append("Ningún control de la línea base mitiga este CWE en sus rutas.")
     if f["amenazas"]:
         parts.append("Amenaza: " + ", ".join(t["id"] for t in f["amenazas"]) + ".")
-    elif f["app_id"] and f["kind"] == "code":
+    elif f["app_id"] and f["kind"] in ("code", "iac"):
         parts.append("Amenaza no modelada: retroalimentar el threat model de la app.")
     md = f.get("mdash") or {}
     if md.get("veredicto") == "confirmado":

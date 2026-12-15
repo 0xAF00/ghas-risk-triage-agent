@@ -118,3 +118,6 @@ apps:
       - id: TM-LAB-04
         titulo: Componentes con vulnerabilidades conocidas
         cwe: [CWE-1395]
+      - id: TM-LAB-05
+        titulo: Infraestructura y contenedor mal configurados (IaC)
+        cwe: [CWE-284, CWE-319, CWE-250, CWE-798, CWE-778, CWE-693, CWE-311, CWE-16]
