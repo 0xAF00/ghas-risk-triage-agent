@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import PurePosixPath
 
-from . import azure_runtime
+from . import azure_runtime, ssvc
 from .debate import run_debate
 from .integrations import apply_mdash, apply_perception
 
@@ -63,7 +63,7 @@ def normalize(alerts: list[dict], kb: dict) -> list[dict]:
             "id": a["ref"], "refs": [a["ref"]], "sources": [a["source"]], "repos": [a["repo"]],
             "kind": a["kind"], "rule": a["rule"], "cwe": a["cwe"], "severity": a["severity"], "title": a["title"],
             "cve": a.get("cve"), "scope": a.get("scope"), "package": a.get("package"),
-            "validity": a.get("validity"), "secret_type": a.get("secret_type"),
+            "validity": a.get("validity"), "secret_type": a.get("secret_type"), "epss_payload": a.get("epss"),
             "locations": [{"repo": a["repo"], "file": a["file"], "line": a["line"], "source": a["source"], "ref": a["ref"]}],
             "normalizacion": [],
             "validaciones": [a.get("validacion")],
@@ -105,6 +105,15 @@ def enrich(f: dict, kb: dict) -> None:
     f["en_produccion"] = any(r in kb["runtime"]["en_produccion"] for r in f["repos"])
     f["kev"] = bool(f.get("cve") and f["cve"] in kb["kev"])
     f["epss"] = kb["epss"].get(f.get("cve")) if f.get("cve") else None
+    if f["epss"] is None and f.get("epss_payload") is not None:
+        f["epss"] = f["epss_payload"]
+    f["intel_fuente"] = {
+        "kev": ("CISA KEV en vivo" if f.get("cve") in kb.get("kev_vivo", set()) else "extracto estático") if f["kev"] else None,
+        "epss": (None if f["epss"] is None else
+                 "FIRST en vivo" if f.get("cve") in kb.get("epss_vivo", {}) else
+                 "payload de GitHub" if f.get("epss_payload") is not None and f.get("cve") not in kb["epss"] else
+                 "extracto estático"),
+    }
     f["patron"] = kb["patterns"].get(f["cwe"])
     rutas_txt = ", ".join(f'{r["id"]} ({r["tipo"]}: {" → ".join(r["capas"])})' for r in f["rutas"]) or "—"
     detalle = (f'App: {f["app_id"] or "—"} · tier {f["tier"]} · exposición {f["exposicion"]} · '
@@ -248,6 +257,7 @@ def process(findings: list[dict], kb: dict) -> list[dict]:
         f["sla_dias"] = pol["sla_dias"][f["prioridad"]]
         f["cambio"] = _n(f["prioridad_antes"]) - _n(f["prioridad"])  # >0 sube, <0 baja
         f["sustento"] = build_rationale(f)
+    ssvc.apply_all(findings, kb)
     return findings
 
 

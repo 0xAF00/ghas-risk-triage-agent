@@ -8,7 +8,12 @@ from __future__ import annotations
 
 from collections import Counter
 
+from .outputs import campaigns
+from .ssvc import summary as ssvc_summary
+
 PRIO = ["P1", "P2", "P3", "P4"]
+ETIQ = {"explotacion": "Explotación", "automatizable": "Automatizable", "impacto_tecnico": "Impacto técnico",
+        "mision_bienestar": "Misión y bienestar"}
 STEP_TO_STAGE = {"Normalizar": "normalizar", "Enriquecer": "enriquecer", "¿Piso?": "piso",
                  "Mapear": "mapear", "Debatir": "debatir", "Motor de reglas": "reglas"}
 SOURCE_LABEL = {"CodeQL": "CodeQL", "Dependabot": "Dependabot", "Secret scanning": "Secret scanning", "MDASH": "MDASH"}
@@ -56,6 +61,10 @@ def build(results: dict, feed: list[dict], audit_where: str, solo_webhook: bool,
             notas["perception"] = ("Drift: " + "; ".join(p["drift"])) if p.get("drift") else "Confirma el AS-IS"
         if f.get("azure"):
             notas["azure"] = _azure_nota(f["azure"])
+        if f.get("ssvc"):
+            sv = f["ssvc"]
+            notas["ssvc"] = (f'{sv["decision"]} ({sv["vector"]}) · {sv["lectura"]} · '
+                             + "; ".join(f"{ETIQ.get(k, k)}: {v}" for k, v in sv["puntos"].items()))
         if f.get("mdash"):
             notas["mdash"] = f'{f["mdash"]["veredicto"]} (etapa {f["mdash"]["etapa"]})'
         wh = next((feed_by_ref[r] for r in f["refs"] if r in feed_by_ref), None)
@@ -71,6 +80,10 @@ def build(results: dict, feed: list[dict], audit_where: str, solo_webhook: bool,
             "recibido": wh.get("recibido") if wh else None,
             "auditoria_hash": wh["auditoria_hash"] if wh else None,
             "notas": notas,
+            "ssvc": (f.get("ssvc") or {}).get("decision"), "ssvc_vector": (f.get("ssvc") or {}).get("vector"),
+            "ssvc_disc": (f.get("ssvc") or {}).get("discrepancia", 0),
+            "kev": f.get("kev"), "epss": f.get("epss"), "intel_fuente": f.get("intel_fuente"),
+            "patron": f.get("patron"), "kind": f.get("kind"),
         })
 
     debatidos = [f for f in fs if f["debate"]]
@@ -131,10 +144,16 @@ def build(results: dict, feed: list[dict], audit_where: str, solo_webhook: bool,
          "cifra": sum(1 for f in fs if f["cambio"] != 0), "unidad": "cambian",
          "detalle": " · ".join(f'{p} {sum(1 for f in fs if f["prioridad"] == p)}' for p in PRIO)
                     + f' · ↑{sum(1 for f in fs if f["cambio"] > 0)} ↓{sum(1 for f in fs if f["cambio"] < 0)}'},
+        {"id": "ssvc", "grupo": "Agente", "titulo": "SSVC (lente)", "real": True,
+         "cifra": sum(1 for t in trazas if t["ssvc_disc"] != 0), "unidad": "discrepan",
+         "detalle": " · ".join(f"{k} {v}" for k, v in ssvc_summary(fs)["decisiones"].items())
+                    + f' · {sum(1 for t in trazas if t["ssvc_disc"] > 0)} más urgentes según SSVC'},
         {"id": "salidas", "grupo": "Salidas", "titulo": "Backlog · ADO · Auditoría", "real": True,
          "cifra": sum(1 for t in trazas if t["auditoria_hash"]), "unidad": "auditados",
          "detalle": f"WORM: {audit_where}"},
     ]
     return {"meta": {**results["meta"], "solo_webhook": solo_webhook, "visibles": len(ids),
                      "webhook_total": len(feed)},
-            "etapas": stages, "trazas": trazas}
+            "etapas": stages, "trazas": trazas,
+            "campanas": campaigns(fs, {"impacto": (results.get("impacto") or {}).get("supuestos")})[:10],
+            "intel": results.get("intel")}

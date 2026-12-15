@@ -17,3 +17,10 @@ patrones:
   CWE-284:  CB-PAT-API-06 · Estado de verificación solo del lado del servidor
   CWE-78:   CB-PAT-WEB-12 · Sin shell, argumentos como lista y allowlist de valores
   CWE-918:  CB-PAT-API-12 · Allowlist de destinos + egreso por Azure Firewall
+  # Infraestructura como código (IaC): el "CÓMO" en Terraform/Bicep/Kubernetes
+  CWE-319:  CB-PAT-IAC-01 · TLS 1.2+ y solo HTTPS en recursos y endpoints
+  CWE-250:  CB-PAT-IAC-02 · Contenedor sin root, sin privilegios y con filesystem de solo lectura
+  CWE-778:  CB-PAT-IAC-03 · Diagnostic settings hacia Log Analytics en todo recurso
+  CWE-693:  CB-PAT-IAC-04 · Soft delete, purge protection y retención
+  CWE-311:  CB-PAT-IAC-05 · Cifrado con clave administrada por el cliente donde aplique
+  CWE-16:   CB-PAT-IAC-06 · Línea base de hardening de la plataforma (Azure Policy / Kyverno)

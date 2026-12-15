@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riesgo de AppSec — vista ejecutiva</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE jefatura de seguridad y negocio: qué riesgo tenemos, qué vence, cuánto ahorra el agente, qué arreglo rinde más
+   COLOUR banda oxford #0b1f4b, paneles blancos; prioridades = una escala ordinal magenta validada (P1 más intenso);
+   estado de SLA = paleta de estado fija con ícono + texto; comparación GHAS/agente = azul vs magenta (validado) */
+:root{color-scheme:light dark;
+ --bg:light-dark(#f3f5f9,#070f26);--panel:light-dark(#fff,#0f1d42);--ink:light-dark(#0b1532,#e8edf7);--mute:light-dark(#56627a,#9aa7c2);
+ --line:light-dark(#dde3ee,#22325c);--grid:light-dark(#e7e7e7,#22325c);--band:light-dark(#0b1f4b,#0a1838);--up:#e0115f;
+ --p1:light-dark(#9f0051,#fd9cba);--p2:light-dark(#c23870,#e46f97);--p3:light-dark(#d56a8f,#be4d77);--p4:light-dark(#e199af,#913c5b);
+ --ghas:light-dark(#257de0,#338ced);--agente:light-dark(#9f0051,#e46f97);
+ --good:#0aac23;--warn:#fbb315;--crit:#dc3c3d;--good-ink:light-dark(#006c10,#53c556)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.1;margin:0}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}.wrap{max-width:1320px;margin:0 auto}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+.hero{background:var(--band);color:#fff}
+.hero h1{font-size:clamp(28px,3.6vw,44px);max-width:26ch}
+.hero p{color:#c8d3ec;margin:8px 0 0;max-width:76ch}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+.seg{display:inline-flex;border:1px solid rgba(255,255,255,.35);border-radius:8px;overflow:hidden}
+.seg button{background:none;border:0;color:#fff;padding:8px 14px;min-height:40px;font:inherit;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--up)}
+.live{font-size:14px;color:#c8d3ec}.live b{color:#fff}.hero a{color:#fff}
+.hint{color:var(--mute);font-size:14px;margin:4px 0 0}
+h2.sec{font-size:24px;margin-bottom:2px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--up);outline-offset:2px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
+.kpi .lab{font-size:14px;color:var(--mute);font-weight:500}
+.kpi .val{font:700 40px/1.05 "Red Hat Display",sans-serif;margin:6px 0 4px;font-variant-numeric:tabular-nums}
+.kpi .sub{font-size:14px;color:var(--mute)}
+.kpi .sub b{color:var(--ink)}
+.grid2{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:980px){.grid2{grid-template-columns:1fr}}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute);margin:10px 0 6px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.toggle{background:none;border:1px solid var(--line);border-radius:6px;padding:4px 10px;font-size:13px;color:var(--mute)}
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}
+svg text{fill:var(--mute);font:12px "Red Hat Text",sans-serif}
+svg .lbl{fill:var(--ink);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--mute);font-weight:600;font-size:13px;border-bottom:1px solid var(--line);padding:8px 6px}
+td{border-bottom:1px solid var(--line);padding:7px 6px;vertical-align:top}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}.nw{white-space:nowrap}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;white-space:nowrap}
+.st::before{content:"";width:10px;height:10px;border-radius:50%;background:currentColor;flex:none}
+.st.vencido{color:var(--crit)}.st.por_vencer{color:light-dark(#8a5a00,var(--warn))}.st.en_plazo{color:var(--good-ink)}
+.st.vencido::after{content:"✕"}.st.por_vencer::after{content:"!"}.st.en_plazo::after{content:"✓"}
+.pill{display:inline-block;min-width:2.4em;text-align:center;padding:1px 8px;border-radius:99px;font-weight:600;font-size:12px;color:#fff}
+.pill.P1{background:var(--p1)}.pill.P2{background:var(--p2)}.pill.P3{background:var(--p3)}.pill.P4{background:var(--p4)}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme=light])) .pill{color:#0b1532}}
+:root[data-theme=dark] .pill{color:#0b1532}
+.mx td{text-align:center;font-variant-numeric:tabular-nums;font-weight:600;border:2px solid var(--panel);border-radius:4px}
+.mx th{text-align:center}
+.tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--panel);font-size:13px;padding:6px 9px;border-radius:6px;max-width:280px;z-index:9;display:none;line-height:1.35}
+.empty{color:var(--mute);font-size:14px;padding:24px 0;text-align:center}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band hero">
+ <div class="wrap">
+  <h1>Riesgo de seguridad de aplicaciones, en una página</h1>
+  <p>Qué riesgo tenemos por aplicación, qué vence, cuánto trabajo reordena el agente frente a usar solo la severidad de GHAS y qué arreglo de la línea base cierra más riesgo.</p>
+  <div class="bar">
+   <div class="seg" role="group" aria-label="Alcance">
+    <button type="button" data-alc="webhook" aria-pressed="false">Solo alertas reales</button>
+    <button type="button" data-alc="todo" aria-pressed="false">Todo, con datos de ejemplo</button>
+   </div>
+   <span class="live" id="live" aria-live="polite">Cargando…</span>
+   <a href="pipeline" class="live">Vista técnica</a>
+   <a href="./" class="live">Demo</a>
+  </div>
+ </div>
+</header>
+
+<main>
+<section class="band"><div class="wrap kpis" id="kpis"></div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap grid2">
+ <div class="panel">
+  <div class="head"><div><h2 class="sec">Riesgo por aplicación</h2><p class="hint">Hallazgos abiertos por prioridad del agente. Índice = P1×10 + P2×5 + P3×2 + P4×1.</p></div>
+   <button class="toggle" data-tab="apps" aria-pressed="false">Ver como tabla</button></div>
+  <div class="legend" id="legP"></div>
+  <div id="apps"></div>
+ </div>
+ <div class="panel">
+  <div class="head"><div><h2 class="sec">Tendencia</h2><p class="hint">Hallazgos nuevos por día y prioridad (últimos 14 días, desde la auditoría).</p></div>
+   <button class="toggle" data-tab="trend" aria-pressed="false">Ver como tabla</button></div>
+  <div class="legend" id="legP2"></div>
+  <div id="trend"></div>
+ </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap grid2">
+ <div class="panel">
+  <h2 class="sec">SLA y cumplimiento</h2>
+  <p class="hint">Vencimiento = detección + SLA de la prioridad (P1 7 d · P2 30 d · P3 90 d · P4 180 d). El MVP aún no recibe cierres: todo se cuenta como abierto.</p>
+  <div id="slaApps" style="margin-top:10px"></div>
+  <h3 style="font-size:16px;margin:16px 0 4px">Próximos a vencer</h3>
+  <div class="scroll"><table><thead><tr><th>Hallazgo</th><th>App</th><th>Prioridad</th><th>Vence</th><th>Estado</th></tr></thead><tbody id="slaRows"></tbody></table></div>
+ </div>
+ <div class="panel">
+  <h2 class="sec">Ahorro y ruido</h2>
+  <p class="hint">Cuántos hallazgos quedarían en cada prioridad usando solo la severidad de GHAS y cuántos con el contexto del banco.</p>
+  <div class="legend"><span><i style="background:var(--ghas)"></i>Solo GHAS</span><span><i style="background:var(--agente)"></i>Agente con contexto</span></div>
+  <div id="noise"></div>
+  <div id="noiseTxt" class="hint"></div>
+ </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap grid2">
+ <div class="panel">
+  <h2 class="sec">Controles que más rinden</h2>
+  <p class="hint">Patrones de la línea base que cierran más riesgo con un solo arreglo (campañas por causa raíz).</p>
+  <div id="camp" style="margin-top:8px"></div>
+  <h3 style="font-size:16px;margin:16px 0 4px">Acciones de mayor palanca</h3>
+  <p class="hint" style="margin-top:0">Lo único que falta para que un control de otra capa gane crédito (desplegar o repetir su prueba purple).</p>
+  <div id="pal"></div>
+ </div>
+ <div class="panel">
+  <h2 class="sec">Estrategias: oficial frente a SSVC</h2>
+  <p class="hint">Filas: prioridad oficial (política del banco). Columnas: decisión SSVC de CISA (lente de comparación, no cambia la prioridad).</p>
+  <div class="scroll" style="margin-top:10px"><table class="mx" id="mx"></table></div>
+  <p class="hint" id="mxTxt"></p>
+  <p class="hint" id="intel"></p>
+ </div>
+</div></section>
+</main>
+<div class="tip" id="tip" role="tooltip"></div>
+
+<script>
+{
+const P = ['P1', 'P2', 'P3', 'P4'];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const $ = id => document.getElementById(id);
+const pill = p => `<span class="pill ${esc(p)}">${esc(p)}</span>`;
+const fmt = n => n == null ? '—' : Number(n).toLocaleString('es-PE');
+let D = null, alc = 'auto';
+const asTable = {apps: false, trend: false};
+
+const legend = () => P.map(p => `<span><i style="background:var(--${p.toLowerCase()})"></i>${p}</span>`).join('');
+
+const kpis = () => {
+  const k = D.kpis;
+  const tiles = [
+    ['Urgentes abiertos (P1 + P2)', fmt(k.urgentes_agente), `<b>${fmt(k.urgentes_ghas)}</b> si se usara solo GHAS`],
+    ['P1 para atender esta semana', fmt(k.p1), `GHAS marcaba <b>${fmt(k.p1_ghas)}</b> como P1`],
+    ['SLA vencidos', fmt(k.sla_vencidos), `<b>${fmt(k.sla_por_vencer)}</b> vencen en 7 días`],
+    ['Horas de trabajo reordenadas', fmt(k.horas_redirigidas), `≈ <b>US$ ${fmt(k.costo_redirigido_usd)}</b> (supuestos de impacto)`],
+    ['Días de exposición evitados', fmt(k.dias_exposicion_evitados), `${fmt(k.suben)} hallazgos suben de prioridad · ${fmt(k.bajan)} bajan`],
+    ['SSVC «Act»', fmt(k.ssvc_act), 'Explotación activa con impacto alto'],
+  ];
+  $('kpis').innerHTML = tiles.map(([l, v, s]) => `<div class="panel kpi"><div class="lab">${esc(l)}</div><div class="val">${v}</div><div class="sub">${s}</div></div>`).join('');
+};
+
+// barras horizontales apiladas por app (gap de 2px entre segmentos, extremos redondeados)
+const apps = () => {
+  const A = D.apps;
+  if (!A.length) { $('apps').innerHTML = '<p class="empty">Sin hallazgos en este alcance.</p>'; return; }
+  if (asTable.apps) {
+    $('apps').innerHTML = `<div class="scroll"><table><thead><tr><th>App</th>${P.map(p => `<th class="num">${p}</th>`).join('')}<th class="num">Índice</th><th class="num">SSVC Act/Attend</th></tr></thead><tbody>${A.map(a => `<tr><td><b>${esc(a.app_id)}</b><br><span class="hint">${esc(a.nombre)}</span></td>${P.map(p => `<td class="num">${a.conteo[p]}</td>`).join('')}<td class="num">${a.indice_riesgo}</td><td class="num">${a.ssvc_act_attend}</td></tr>`).join('')}</tbody></table></div>`;
+    return;
+  }
+  const max = Math.max(...A.map(a => P.reduce((s, p) => s + a.conteo[p], 0)));
+  const W = 560, lw = 150, rh = 34, H = A.length * rh + 6, sc = (W - lw - 60) / max;
+  let rows = '';
+  A.forEach((a, i) => {
+    const y = i * rh + 6; let x = lw;
+    rows += `<text x="0" y="${y + 13}" class="lbl">${esc(a.app_id)}</text><text x="0" y="${y + 27}">tier ${esc(a.perfil ? a.perfil.tier : '—')}</text>`;
+    P.forEach(p => {
+      const n = a.conteo[p]; if (!n) return;
+      const w = Math.max(n * sc - 2, 2);
+      rows += `<rect x="${x}" y="${y + 4}" width="${w}" height="18" rx="3" fill="var(--${p.toLowerCase()})" data-tip="${esc(a.app_id)} · ${p}: ${n} hallazgo(s)"></rect>`;
+      x += n * sc;
+    });
+    rows += `<text x="${x + 6}" y="${y + 17}" class="lbl">${a.indice_riesgo}</text>`;
+  });
+  $('apps').innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Hallazgos abiertos por aplicación y prioridad">${rows}</svg>`;
+};
+
+// columnas apiladas por día (sin doble eje)
+const trend = () => {
+  const T = D.tendencia;
+  const tot = T.map(d => P.reduce((s, p) => s + d[p], 0));
+  if (!tot.some(Boolean)) { $('trend').innerHTML = '<p class="empty">Aún no hay decisiones auditadas en los últimos 14 días.</p>'; return; }
+  if (asTable.trend) {
+    $('trend').innerHTML = `<div class="scroll"><table><thead><tr><th>Día</th>${P.map(p => `<th class="num">${p}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${T.map((d, i) => `<tr><td class="nw">${esc(d.dia)}</td>${P.map(p => `<td class="num">${d[p]}</td>`).join('')}<td class="num">${tot[i]}</td></tr>`).join('')}</tbody></table></div>`;
+    return;
+  }
+  const W = 520, H = 220, l = 30, b = 24, max = Math.max(...tot), cw = (W - l) / T.length, bw = Math.max(cw - 6, 4);
+  const yv = v => H - b - v / max * (H - b - 10);
+  let g = '';
+  [0, Math.ceil(max / 2), max].forEach(v => { g += `<line x1="${l}" x2="${W}" y1="${yv(v)}" y2="${yv(v)}" stroke="var(--grid)"/><text x="${l - 6}" y="${yv(v) + 4}" text-anchor="end">${v}</text>`; });
+  T.forEach((d, i) => {
+    const x = l + i * cw + 3; let base = H - b;
+    P.forEach(p => {
+      if (!d[p]) return;
+      const h = d[p] / max * (H - b - 10);
+      g += `<rect x="${x}" y="${base - h + 1}" width="${bw}" height="${Math.max(h - 2, 1)}" rx="2" fill="var(--${p.toLowerCase()})" data-tip="${esc(d.dia)} · ${p}: ${d[p]}"></rect>`;
+      base -= h;
+    });
+    if (i % 2 === 0) g += `<text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle">${esc(d.dia.slice(5))}</text>`;
+  });
+  $('trend').innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Hallazgos nuevos por día">${g}</svg>`;
+};
+
+const sla = () => {
+  const lab = {vencido: 'Vencido', por_vencer: 'Vence en ≤ 7 días', en_plazo: 'En plazo'};
+  $('slaApps').innerHTML = `<div class="scroll"><table><thead><tr><th>App</th><th class="num">Vencidos</th><th class="num">≤ 7 días</th><th class="num">En plazo</th></tr></thead><tbody>${D.apps.map(a => `<tr><td><b>${esc(a.app_id)}</b></td><td class="num">${a.sla.vencido ? `<span class="st vencido">${a.sla.vencido} </span>` : 0}</td><td class="num">${a.sla.por_vencer ? `<span class="st por_vencer">${a.sla.por_vencer} </span>` : 0}</td><td class="num">${a.sla.en_plazo}</td></tr>`).join('')}</tbody></table></div>`;
+  $('slaRows').innerHTML = D.sla.slice(0, 10).map(s => `<tr><td><b>${esc(s.id)}</b><br><span class="hint">${esc(s.title)}</span></td><td>${esc(s.app_id)}</td><td>${pill(s.prioridad)}</td><td class="nw">${esc(s.vence)}<br><span class="hint">${s.dias_restantes < 0 ? `hace ${-s.dias_restantes} d` : `en ${s.dias_restantes} d`}</span></td><td><span class="st ${esc(s.estado)}">${esc(lab[s.estado])} </span></td></tr>`).join('') || '<tr><td colspan="5" class="hint">Sin hallazgos.</td></tr>';
+};
+
+// barras agrupadas GHAS vs agente por prioridad
+const noise = () => {
+  const r = D.ruido, max = Math.max(1, ...P.flatMap(p => [r.antes[p], r.despues[p]]));
+  const W = 460, H = 200, b = 24, gw = (W - 20) / 4, bw = Math.min(42, gw / 2 - 6);
+  let g = `<line x1="10" x2="${W}" y1="${H - b}" y2="${H - b}" stroke="var(--grid)"/>`;
+  P.forEach((p, i) => {
+    const cx = 10 + i * gw + gw / 2;
+    [['antes', 'ghas', 'Solo GHAS'], ['despues', 'agente', 'Agente']].forEach(([k, c, n], j) => {
+      const v = r[k][p], h = v / max * (H - b - 22), x = cx + (j ? 2 : -bw - 2);
+      g += `<rect x="${x}" y="${H - b - h}" width="${bw}" height="${Math.max(h, 1)}" rx="3" fill="var(--${c})" data-tip="${p} · ${n}: ${v}"></rect><text x="${x + bw / 2}" y="${H - b - h - 5}" text-anchor="middle" class="lbl">${v}</text>`;
+    });
+    g += `<text x="${cx}" y="${H - 6}" text-anchor="middle" class="lbl">${p}</text>`;
+  });
+  $('noise').innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Hallazgos por prioridad: solo GHAS frente al agente">${g}</svg>`;
+  const im = r.impacto;
+  $('noiseTxt').innerHTML = im ? `<b>${fmt(im.ruido_fuera_de_ventana_urgente.length)}</b> hallazgos salen de la ventana urgente (ruido) y <b>${fmt(im.p1_subestimados.length)}</b> P1 estaban subestimados por GHAS. Se reordenan <b>${fmt(im.horas_redirigidas)} h</b> (≈ US$ ${fmt(im.costo_redirigido_usd)}) con ${esc(im.supuestos.costo_hora_usd)} US$/h de supuesto.` : '';
+};
+
+const controls = () => {
+  const C = D.controles.campanas, max = Math.max(1, ...C.map(c => c.riesgo));
+  $('camp').innerHTML = C.length ? `<div class="scroll"><table><thead><tr><th>Patrón</th><th class="num">Hallazgos</th><th style="width:34%">Riesgo que cierra</th><th class="num">Horas</th></tr></thead><tbody>${C.map(c => `<tr><td><b>${esc(c.patron)}</b><br><span class="hint">${esc(c.frente)} · ${esc(c.apps.join(', '))}</span></td><td class="num">${c.n}</td><td><svg viewBox="0 0 100 10" width="100%" height="12" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="1" width="${Math.max(c.riesgo / max * 100, 2)}" height="8" rx="2" fill="var(--p1)" data-tip="${esc(c.patron)} · riesgo ${c.riesgo}"></rect></svg><span class="hint">${c.riesgo} · ${['P1', 'P2'].map(p => c.conteo[p] ? `${c.conteo[p]} ${p}` : '').filter(Boolean).join(' · ') || 'sin urgentes'}</span></td><td class="num">${c.horas}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Sin campañas en este alcance.</p>';
+  const L = D.controles.palanca;
+  $('pal').innerHTML = L.length ? '<ul style="margin:6px 0 0;padding-left:18px">' + L.map(a => `<li><b>${esc(a.accion)}</b> <span class="hint">(${esc(a.controles.join(', '))})</span> → ${a.hallazgos.map(h => `${esc(h.id)} ${pill(h.de)}→${pill(h.a)}`).join(', ')}</li>`).join('') + '</ul>' : '<p class="hint">Ningún control queda a un paso de ganar crédito en este alcance.</p>';
+};
+
+const strategies = () => {
+  const E = D.estrategias, cols = ['Act', 'Attend', 'Track*', 'Track'], eq = {Act: 'P1', Attend: 'P2', 'Track*': 'P3', Track: 'P4'};
+  const max = Math.max(1, ...P.flatMap(p => cols.map(c => E.matriz[p][c])));
+  const ramp = ['#cce3fd', '#84b9f3', '#338ced', '#1b64be', '#0e3d7e'];
+  const cell = (n, diag) => { const k = n ? Math.min(4, Math.ceil(n / max * 4)) : -1; const bg = k < 0 ? 'transparent' : ramp[k]; const fg = k >= 2 ? '#fff' : 'var(--ink)'; return `<td style="background:${bg};color:${fg};${diag ? 'outline:2px solid var(--up);outline-offset:-3px' : ''}" data-tip="${n} hallazgo(s)">${n || '·'}</td>`; };
+  $('mx').innerHTML = `<thead><tr><th></th>${cols.map(c => `<th>${esc(c)}<br><span class="hint">≈ ${eq[c]}</span></th>`).join('')}</tr></thead><tbody>${P.map(p => `<tr><th>${pill(p)}</th>${cols.map(c => cell(E.matriz[p][c], eq[c] === p)).join('')}</tr>`).join('')}</tbody>`;
+  $('mxTxt').innerHTML = `Diagonal (borde magenta) = coinciden: <b>${E.coinciden}</b>. SSVC más urgente que la política: <b>${E.ssvc_mas_urgente.length}</b>; menos urgente: <b>${E.ssvc_menos_urgente.length}</b>. Las discrepancias se revisan en la vista técnica.`;
+  const I = D.meta.intel || {};
+  $('intel').textContent = I.estado === 'ok' ? `Inteligencia de amenazas en vivo: CISA KEV (${I.kev_n} CVE, ${I.kev_visto}) y EPSS de FIRST (${I.epss_n} CVE, ${I.epss_visto}).` : 'KEV y EPSS: extracto estático del KB (la consulta en vivo está desactivada o falló).';
+};
+
+const draw = () => { kpis(); apps(); trend(); sla(); noise(); controls(); strategies(); };
+
+const load = async () => {
+  try {
+    const r = await fetch('api/ejecutivo?alcance=' + encodeURIComponent(alc));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    D = await r.json();
+    document.querySelectorAll('[data-alc]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.alc === 'webhook') === D.meta.solo_webhook)));
+    $('live').innerHTML = `<b>${esc(D.meta.visibles)}</b> hallazgos · índice de riesgo <b>${esc(D.kpis.indice_riesgo)}</b> · política ${esc(D.meta.politica)} · ${esc(new Date().toLocaleTimeString())}`;
+    draw();
+  } catch (e) { $('live').textContent = 'No se pudo actualizar: ' + e.message; }
+};
+
+$('legP').innerHTML = legend(); $('legP2').innerHTML = legend();
+const tip = $('tip');
+document.addEventListener('mousemove', e => {
+  const t = e.target.closest('[data-tip]');
+  if (!t) { tip.style.display = 'none'; return; }
+  tip.textContent = t.dataset.tip; tip.style.display = 'block';
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - 290) + 'px'; tip.style.top = (e.clientY + 14) + 'px';
+});
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-alc]'); if (a) { alc = a.dataset.alc; load(); return; }
+  const t = e.target.closest('[data-tab]'); if (t) { asTable[t.dataset.tab] = !asTable[t.dataset.tab]; t.setAttribute('aria-pressed', String(asTable[t.dataset.tab])); t.textContent = asTable[t.dataset.tab] ? 'Ver como gráfico' : 'Ver como tabla'; draw(); }
+});
+load();
+setInterval(load, 30000);
+}
+</script>
+</body>
+</html>

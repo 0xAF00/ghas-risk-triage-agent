@@ -51,6 +51,7 @@ button{font:inherit;color:inherit;cursor:pointer}
     <button type="button" data-alc="todo" aria-pressed="false">Todo, con datos de ejemplo</button>
    </div>
    <span class="live" id="live" aria-live="polite">Cargando…</span>
+   <a href="ejecutivo" class="live">Vista ejecutiva</a>
    <a href="./" class="live">Volver a la demo</a>
   </div>
  </div>
@@ -101,6 +102,12 @@ tbody tr{cursor:pointer}tbody tr:hover,tbody tr.sel{background:var(--hi)}
 .trace li b{display:block;font-family:"Red Hat Display",sans-serif}
 .trace .muted{color:var(--mute)}
 .hint{color:var(--mute);font-size:14px}
+.sv{font-size:13px;font-weight:600;padding:1px 7px;border-radius:4px;border:1px solid var(--line);white-space:nowrap}
+.sv.mas{border-color:var(--up);color:var(--up)}.sv.menos{border-color:var(--down);color:var(--down)}
+.tg{font-size:12px;padding:1px 6px;border-radius:4px;background:light-dark(#eef1f6,#1b2850);white-space:nowrap}
+.tg.kev{background:#e0115f;color:#fff;font-weight:600}
+.camp td{cursor:default}.camp tbody tr{cursor:default}.camp tbody tr:hover{background:none}
+.mb{height:8px;border-radius:4px;background:var(--up);min-width:4px}
 @media(max-width:900px){.low{grid-template-columns:1fr}.trace{position:static}}
 @media(max-width:600px){.stack-t thead{display:none}.stack-t tr{display:grid;padding-block:8px}.stack-t td{display:flex;justify-content:space-between;gap:10px;border:0;padding:2px 0}.stack-t td::before{content:attr(data-l);color:var(--mute);font-size:12px}}
 </style>
@@ -109,18 +116,27 @@ tbody tr{cursor:pointer}tbody tr:hover,tbody tr.sel{background:var(--hi)}
   <div>
    <h2 style="font-size:24px;margin-bottom:4px">Alertas en el pipeline</h2>
    <p class="hint" id="filtro">Toca una estación para filtrar; toca una alerta para ver su camino.</p>
-   <div class="panel scroll" style="padding:2px 10px"><table class="stack-t"><thead><tr><th>Hallazgo</th><th>Origen</th><th>Fuente</th><th>CWE</th><th>GHAS → Agente</th><th>Auditoría</th></tr></thead><tbody id="rows"></tbody></table></div>
+   <div class="panel scroll" style="padding:2px 10px"><table class="stack-t"><thead><tr><th>Hallazgo</th><th>Origen</th><th>Fuente</th><th>CWE</th><th>GHAS → Agente</th><th>SSVC</th><th>Amenaza</th><th>Auditoría</th></tr></thead><tbody id="rows"></tbody></table></div>
   </div>
   <aside class="panel trace" id="trace"><h2 style="font-size:20px">Recorrido</h2><p class="hint">Elige una alerta.</p></aside>
+ </div>
+</section>
+<section class="band" style="padding-top:0">
+ <div class="wrap">
+  <h2 style="font-size:24px;margin-bottom:4px">Campañas por causa raíz</h2>
+  <p class="hint">Un patrón de la línea base (el «cómo» para los crews) que cierra varios hallazgos a la vez. Riesgo = suma de pesos por prioridad (P1 10 · P2 5 · P3 2 · P4 1); horas según los supuestos de impacto.</p>
+  <div class="panel scroll" style="padding:2px 10px"><table class="camp"><thead><tr><th>Patrón</th><th>Frente</th><th class="nw">Hallazgos</th><th>P1 · P2 · P3 · P4</th><th>Riesgo que cierra</th><th class="nw">Horas</th><th>Apps / CWE</th></tr></thead><tbody id="camp"></tbody></table></div>
  </div>
 </section>
 
 <script>
 {
-const ORDER = ['repo', 'fuentes', 'mdash', 'ingreso', 'normalizar', 'enriquecer', 'perception', 'azure', 'piso', 'mapear', 'debatir', 'reglas', 'salidas'];
-const LANES = [['Origen', ['repo', 'fuentes', 'mdash']], ['Ingreso', ['ingreso']], ['Agente', ['normalizar', 'enriquecer', 'perception', 'azure', 'piso', 'mapear', 'debatir', 'reglas']], ['Salidas', ['salidas']]];
+const ORDER = ['repo', 'fuentes', 'mdash', 'ingreso', 'normalizar', 'enriquecer', 'perception', 'azure', 'piso', 'mapear', 'debatir', 'reglas', 'ssvc', 'salidas'];
+const LANES = [['Origen', ['repo', 'fuentes', 'mdash']], ['Ingreso', ['ingreso']], ['Agente', ['normalizar', 'enriquecer', 'perception', 'azure', 'piso', 'mapear', 'debatir', 'reglas', 'ssvc']], ['Salidas', ['salidas']]];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const pill = p => `<span class="pill ${esc(p)}">${esc(p)}</span>`;
+const ssvcTag = t => !t.ssvc ? '<span class="hint">—</span>' : `<span class="sv ${t.ssvc_disc > 0 ? 'mas' : t.ssvc_disc < 0 ? 'menos' : ''}" title="${esc(t.ssvc_vector)}">${esc(t.ssvc)}${t.ssvc_disc > 0 ? ' ▲' : t.ssvc_disc < 0 ? ' ▼' : ''}</span>`;
+const threat = t => [t.kev ? '<span class="tg kev">KEV</span>' : '', t.epss != null ? `<span class="tg" title="EPSS · ${esc((t.intel_fuente || {}).epss || '')}">EPSS ${(t.epss * 100).toFixed(1)}%</span>` : ''].join(' ') || '<span class="hint">—</span>';
 const $ = id => document.getElementById(id);
 let D = null, alc = 'auto', sel = null, filt = null, timer = null;
 
@@ -133,6 +149,7 @@ const passes = (t, st) => {
   if (st === 'mapear') return !t.omitidos.includes('mapear');
   if (st === 'reglas') return t.cambio !== 0;
   if (st === 'salidas') return !!t.auditoria_hash;
+  if (st === 'ssvc') return t.ssvc_disc !== 0;
   return true;
 };
 const onPath = (t, st) => !!t.notas[st] && !(t.omitidos.includes(st));
@@ -151,20 +168,24 @@ const drawFlow = () => {
 const drawRows = () => {
   const list = D.trazas.filter(t => !filt || passes(t, filt));
   $('filtro').textContent = filt ? `Filtrado por «${D.etapas.find(s => s.id === filt).titulo}»: ${list.length} de ${D.trazas.length}. Toca la estación otra vez para quitar el filtro.` : 'Toca una estación para filtrar; toca una alerta para ver su camino.';
-  $('rows').innerHTML = list.map(t => `<tr tabindex="0" data-id="${esc(t.id)}" class="${t.id === sel ? 'sel' : ''}"><td data-l="Hallazgo"><b>${esc(t.id)}</b><br><span class="hint">${esc(t.title)}</span></td><td data-l="Origen"><span class="org ${esc(t.origen)}">${t.origen === 'webhook' ? 'webhook real' : 'ejemplo'}</span></td><td data-l="Fuente">${esc(t.fuentes.join(' + '))}</td><td data-l="CWE" class="nw">${esc(t.cwe)}</td><td data-l="GHAS → Agente" class="nw">${pill(t.prioridad_antes)} → ${pill(t.prioridad)}</td><td data-l="Auditoría" class="nw">${t.auditoria_hash ? esc(t.auditoria_hash.slice(0, 10)) + '…' : '<span class="hint">—</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="hint">Ninguna alerta pasa por esta estación.</td></tr>';
+  $('rows').innerHTML = list.map(t => `<tr tabindex="0" data-id="${esc(t.id)}" class="${t.id === sel ? 'sel' : ''}"><td data-l="Hallazgo"><b>${esc(t.id)}</b><br><span class="hint">${esc(t.title)}</span></td><td data-l="Origen"><span class="org ${esc(t.origen)}">${t.origen === 'webhook' ? 'webhook real' : 'ejemplo'}</span></td><td data-l="Fuente">${esc(t.fuentes.join(' + '))}</td><td data-l="CWE" class="nw">${esc(t.cwe)}</td><td data-l="GHAS → Agente" class="nw">${pill(t.prioridad_antes)} → ${pill(t.prioridad)}</td><td data-l="SSVC" class="nw">${ssvcTag(t)}</td><td data-l="Amenaza" class="nw">${threat(t)}</td><td data-l="Auditoría" class="nw">${t.auditoria_hash ? esc(t.auditoria_hash.slice(0, 10)) + '…' : '<span class="hint">—</span>'}</td></tr>`).join('') || '<tr><td colspan="8" class="hint">Ninguna alerta pasa por esta estación.</td></tr>';
 };
 
 const drawTrace = () => {
   const t = sel && D.trazas.find(x => x.id === sel);
   if (!t) { $('trace').innerHTML = '<h2 style="font-size:20px">Recorrido</h2><p class="hint">Elige una alerta.</p>'; return; }
   const S = Object.fromEntries(D.etapas.map(s => [s.id, s]));
-  $('trace').innerHTML = `<h2 style="font-size:20px">Recorrido de ${esc(t.id)}</h2><p class="hint" style="margin:4px 0 0">${esc(t.title)} · ${esc(t.app_id || 'sin app')} · ${pill(t.prioridad_antes)} → ${pill(t.prioridad)}${t.html_url ? ` · <a href="${esc(t.html_url)}">ver en GitHub</a>` : ''}</p><ol>${ORDER.filter(id => S[id]).map(id => {
+  $('trace').innerHTML = `<h2 style="font-size:20px">Recorrido de ${esc(t.id)}</h2><p class="hint" style="margin:4px 0 0">${esc(t.title)} · ${esc(t.app_id || 'sin app')} · ${pill(t.prioridad_antes)} → ${pill(t.prioridad)}${t.ssvc ? ` · SSVC ${ssvcTag(t)}` : ''}${t.html_url ? ` · <a href="${esc(t.html_url)}">ver en GitHub</a>` : ''}</p><ol>${ORDER.filter(id => S[id]).map(id => {
     const n = t.notas[id], skip = !n || t.omitidos.includes(id);
     return `<li class="${skip ? 'skip' : ''}"><b>${esc(S[id].titulo)}${S[id].real ? '' : ' (simulado)'}</b><span class="${skip ? 'muted' : ''}">${esc(n || 'No aplica a esta alerta')}</span></li>`;
   }).join('')}</ol>${t.recibido ? `<p class="hint">Webhook recibido: ${esc(t.recibido)}</p>` : ''}${t.auditoria_hash ? `<p class="hint" style="overflow-wrap:anywhere">Hash de auditoría: ${esc(t.auditoria_hash)}</p>` : ''}`;
 };
 
-const draw = () => { drawFlow(); drawRows(); drawTrace(); };
+const drawCamp = () => {
+  const cs = D.campanas || [], mx = Math.max(1, ...cs.map(c => c.riesgo));
+  $('camp').innerHTML = cs.map(c => `<tr><td><b>${esc(c.patron)}</b></td><td class="nw">${esc(c.frente)}</td><td class="nw">${esc(c.n)}</td><td class="nw">${['P1', 'P2', 'P3', 'P4'].map(p => c.conteo[p] ? `${pill(p)} ${c.conteo[p]}` : '').filter(Boolean).join(' ')}</td><td style="min-width:140px"><div class="mb" style="width:${(c.riesgo / mx * 100).toFixed(0)}%"></div><span class="hint">${esc(c.riesgo)}</span></td><td class="nw">${esc(c.horas)} h</td><td class="hint">${esc(c.apps.join(', '))} · ${esc(c.cwe.join(', '))}</td></tr>`).join('') || '<tr><td colspan="7" class="hint">Sin campañas en este alcance.</td></tr>';
+};
+const draw = () => { drawFlow(); drawRows(); drawTrace(); drawCamp(); };
 
 const load = async () => {
   try {
@@ -176,7 +197,7 @@ const load = async () => {
     const solo = D.meta.solo_webhook;
     document.querySelectorAll('[data-alc]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.alc === 'webhook') === solo)));
     const now = new Date();
-    $('live').innerHTML = `En vivo · <b>${esc(D.meta.webhook_total)}</b> eventos de webhook · ${esc(D.meta.visibles)} hallazgos visibles · política ${esc(D.meta.politica)} · actualizado ${esc(now.toLocaleTimeString())}`;
+    $('live').innerHTML = `En vivo · <b>${esc(D.meta.webhook_total)}</b> eventos de webhook · ${esc(D.meta.visibles)} hallazgos visibles · política ${esc(D.meta.politica)} · KEV/EPSS ${(D.intel && D.intel.estado === 'ok') ? `en vivo (KEV ${esc(D.intel.kev_n)} CVE, ${esc(D.intel.kev_visto)})` : 'extracto estático'} · actualizado ${esc(now.toLocaleTimeString())}`;
     draw();
   } catch (e) { $('live').textContent = 'No se pudo actualizar: ' + e.message; }
 };

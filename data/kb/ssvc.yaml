@@ -1,0 +1,65 @@
+# SSVC (CISA Coordinator 2.0.3) como LENTE de comparación. No fija la prioridad oficial (esa sale de policies.yaml).
+# Tabla tomada del paquete oficial de CERT/CC (certcc-ssvc 2026.10.0, ssvc.decision_tables.cisa CISA_COORDINATE_1).
+# Los mapeos de abajo traducen el contexto del banco a los puntos de decisión: son gobierno, no los aprende el agente.
+schema_version: "0.1"
+fuente: "CISA Coordinator 2.0.3 (certcc-ssvc 2026.10.0)"
+
+# Orden de columnas: Exploitation (N/P/A), Automatable (N/Y), Technical Impact (P/T), Mission & Well-being (L/M/H) -> decisión
+tabla:
+  - [N, N, P, L, Track]
+  - [N, N, P, M, Track]
+  - [N, N, P, H, Track]
+  - [N, N, T, L, Track]
+  - [N, N, T, M, Track]
+  - [N, N, T, H, "Track*"]
+  - [N, Y, P, L, Track]
+  - [N, Y, P, M, Track]
+  - [N, Y, P, H, Attend]
+  - [N, Y, T, L, Track]
+  - [N, Y, T, M, Track]
+  - [N, Y, T, H, Attend]
+  - [P, N, P, L, Track]
+  - [P, N, P, M, Track]
+  - [P, N, P, H, "Track*"]
+  - [P, N, T, L, Track]
+  - [P, N, T, M, "Track*"]
+  - [P, N, T, H, Attend]
+  - [P, Y, P, L, Track]
+  - [P, Y, P, M, Track]
+  - [P, Y, P, H, Attend]
+  - [P, Y, T, L, Track]
+  - [P, Y, T, M, "Track*"]
+  - [P, Y, T, H, Attend]
+  - [A, N, P, L, Track]
+  - [A, N, P, M, Track]
+  - [A, N, P, H, Attend]
+  - [A, N, T, L, Track]
+  - [A, N, T, M, Attend]
+  - [A, N, T, H, Act]
+  - [A, Y, P, L, Attend]
+  - [A, Y, P, M, Attend]
+  - [A, Y, P, H, Act]
+  - [A, Y, T, L, Attend]
+  - [A, Y, T, M, Act]
+  - [A, Y, T, H, Act]
+
+explotacion:
+  activa: "CVE en CISA KEV"
+  poc: "MDASH confirmó la explotación, secreto validado como activo, o EPSS >= umbral_poc"
+  umbral_poc: 0.10        # proxy: EPSS alto no es un PoC público, se documenta como aproximación
+
+automatizable:
+  exposiciones: [internet, desconocida]       # sin exposición a internet no se puede automatizar el ataque
+  cwe:                                         # explotables sin interacción humana (pasos 1-4 de la kill chain)
+    [CWE-89, CWE-78, CWE-94, CWE-502, CWE-918, CWE-22, CWE-1395, CWE-798, CWE-306, CWE-287, CWE-284, CWE-319, CWE-611]
+
+impacto_tecnico_total:                         # control total del componente o divulgación total de su información
+  cwe: [CWE-78, CWE-94, CWE-502, CWE-89, CWE-798, CWE-306, CWE-287, CWE-250]
+  dependencia_severidades: [critical]          # en dependencias, solo una crítica se toma como total
+
+mision_bienestar:
+  alto:  {tier: [1], dato: [financiero, personal]}   # tier 1 que maneja datos financieros o personales
+  medio: {tier: [1, 2]}
+  sin_app: medio                                     # sin onboarding: conservador
+
+equivalencia: {Act: P1, Attend: P2, "Track*": P3, Track: P4}

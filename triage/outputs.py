@@ -9,6 +9,7 @@ import yaml
 
 from .pipeline import PRIO, _n, _p
 from .integrations import summary as integrations_summary
+from .ssvc import summary as ssvc_summary
 
 PESO = {"P1": 10, "P2": 5, "P3": 2, "P4": 1}
 
@@ -98,13 +99,38 @@ def impact(findings: list[dict], kb: dict) -> dict | None:
     }
 
 
+def campaigns(findings: list[dict], kb: dict) -> list[dict]:
+    """Campañas por causa raíz: un patrón de la línea base (el "CÓMO") que cierra varios hallazgos a la vez."""
+    sup = kb.get("impacto") or {"horas_remediacion": {}}
+    grupos: dict[tuple, dict] = {}
+    for f in findings:
+        if f["kind"] == "secret":
+            continue  # los secretos se rotan uno a uno: no son campaña
+        patron = f.get("patron") or f'Sin patrón en la línea base ({f["cwe"]})'
+        key = (patron, "IaC" if f["kind"] == "iac" else "Código y dependencias")
+        g = grupos.setdefault(key, {"patron": patron, "frente": key[1], "cwe": set(), "apps": set(), "repos": set(),
+                                    "hallazgos": [], "conteo": {p: 0 for p in PRIO}, "riesgo": 0, "horas": 0})
+        g["cwe"].add(f["cwe"])
+        g["apps"].add(f["app_id"] or "SIN-ONBOARDING")
+        g["repos"].update(f["repos"])
+        g["hallazgos"].append(f["id"])
+        g["conteo"][f["prioridad"]] += 1
+        g["riesgo"] += PESO[f["prioridad"]]
+        g["horas"] += sup["horas_remediacion"].get(f["kind"], 8)
+    out = []
+    for g in grupos.values():
+        out.append({**g, "cwe": sorted(g["cwe"]), "apps": sorted(g["apps"]), "repos": sorted(g["repos"]),
+                    "n": len(g["hallazgos"]), "riesgo_por_hora": round(g["riesgo"] / g["horas"], 2) if g["horas"] else 0})
+    return sorted(out, key=lambda g: (-g["riesgo"], -g["n"]))
+
+
 def build_results(alerts: list[dict], findings: list[dict], kb: dict, data_dir: Path, modo: str) -> dict:
     pol = kb["policies"]
     before = {p: sum(1 for f in findings if f["prioridad_antes"] == p) for p in PRIO}
     after = {p: sum(1 for f in findings if f["prioridad"] == p) for p in PRIO}
     return {
         "meta": {"organizacion": "Contoso Bank (datos ficticios)", "fecha_corte": str(kb["today"]),
-                 "politica": pol["version"], "modo": modo,
+                 "politica": pol["version"], "modo": modo, "sla_dias": pol["sla_dias"], "tope_credito": pol["credito"]["tope_total_niveles"],
                  "alertas_recibidas": len(alerts), "hallazgos": len(findings),
                  "fuentes": sorted({a["source"] for a in alerts})},
         "kpis": {
@@ -123,6 +149,9 @@ def build_results(alerts: list[dict], findings: list[dict], kb: dict, data_dir: 
         "impacto": impact(findings, kb),
         "sombra": shadow_metrics(findings, data_dir / "shadow" / "analyst_labels.yaml"),
         "integraciones": integrations_summary(alerts, findings, kb),
+        "ssvc": ssvc_summary(findings),
+        "campanas": campaigns(findings, kb),
+        "intel": kb.get("intel"),
         "hallazgos": findings,
     }
 

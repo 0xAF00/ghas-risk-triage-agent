@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from . import azure_runtime
+from . import azure_runtime, intel
 from .integrations import load_perception
 
 
@@ -62,7 +62,7 @@ def load_kb(data_dir: str | Path) -> dict:
 
     repo_index = {repo: app for app in apps for repo in app["repos"]}
 
-    return {
+    kb = {
         "apps": {a["app_id"]: a for a in apps},
         "controls": {c["id"]: c for c in controls},
         "policies": policies,
@@ -75,5 +75,8 @@ def load_kb(data_dir: str | Path) -> dict:
         "perception": load_perception(d / "integraciones" / "perception.json"),
         "azure": azure_runtime.current(),
         "reglas_externas": _yaml(d / "kb" / "reglas_externas.yaml") if (d / "kb" / "reglas_externas.yaml").exists() else {},
+        "ssvc": _yaml(d / "kb" / "ssvc.yaml") if (d / "kb" / "ssvc.yaml").exists() else None,
         "impacto": _yaml(d / "kb" / "impacto.yaml")["supuestos"] if (d / "kb" / "impacto.yaml").exists() else None,
     }
+    intel.overlay(kb)
+    return kb

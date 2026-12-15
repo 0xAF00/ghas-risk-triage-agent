@@ -14,7 +14,8 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
-from triage import azure_runtime
+from triage import azure_runtime, intel
+from triage.executive import build as build_executive
 from triage.engine import SCENARIOS, diff, run
 from triage.audit import AuditLog, decision_record
 from triage.ingest import parse_sarif_doc
@@ -27,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("TRIAGE_DATA", ROOT / "data"))
 TEMPLATE = (ROOT / "web" / "template.html").read_text(encoding="utf-8")
 PIPELINE_PAGE = (ROOT / "web" / "pipeline.html").read_text(encoding="utf-8")
+EXEC_PAGE = (ROOT / "web" / "ejecutivo.html").read_text(encoding="utf-8")
 MAX_UPLOAD = 1_000_000
 
 app = FastAPI(title="Agente de priorización GHAS — MVP", docs_url="/api/docs", redoc_url=None)
@@ -60,6 +62,14 @@ _rehydrate_feed()
 azure_runtime.start_background()
 
 
+def _cves_conocidos() -> list[str]:
+    base = [f.get("cve") for f in BASE["hallazgos"]]
+    return [c for c in base + [x["alerta"].get("cve") for x in FEED] if c]
+
+
+intel.start_background(_cves_conocidos)
+
+
 def _page(results: dict) -> str:
     payload = json.dumps(results, ensure_ascii=False, default=str).replace("</", "<\\/")
     return TEMPLATE.replace("/*__RESULTS__*/null", payload).replace("/*__LIVE__*/false", "true")
@@ -78,7 +88,8 @@ def home() -> str:
 def healthz() -> dict:
     return {"ok": True, "hallazgos": len(BASE["hallazgos"]), "webhook": bool(os.environ.get("GITHUB_WEBHOOK_SECRET")),
             "auditoria": "blob" if os.environ.get("AUDIT_STORAGE_ACCOUNT") else "local",
-            "alertas_webhook": len(FEED), "azure_runtime": azure_runtime.current()["estado"]}
+            "alertas_webhook": len(FEED), "azure_runtime": azure_runtime.current()["estado"],
+            "intel": intel.current()["estado"]}
 
 
 @app.get("/api/escenarios")
@@ -144,6 +155,7 @@ async def github_webhook(request: Request) -> JSONResponse:
     if alert is None:
         return JSONResponse({"ok": True, "ignorado": f"acción {str(payload.get('action'))[:40]} no abre alerta"}, status_code=200)
 
+    intel.pedir_epss([alert.get("cve")])
     r = run(DATA, extra_alerts=[*[x["alerta"] for x in FEED if x["alerta"]["ref"] != alert["ref"]], alert])
     finding = next(f for f in r["hallazgos"] if alert["ref"] in f["refs"])
     rec = AUDIT.write(decision_record(finding, alert, r["meta"]["politica"], delivery))
@@ -189,3 +201,27 @@ def pipeline_api(alcance: str = "auto") -> JSONResponse:
     solo = alcance == "webhook" or (alcance == "auto" and bool(feed))
     r = run(DATA, extra_alerts=[x["alerta"] for x in feed])
     return JSONResponse(json.loads(json.dumps(build_pipeline(r, feed, AUDIT.where(), solo, azure_runtime.current()), default=str)))
+
+
+@app.get("/ejecutivo", response_class=HTMLResponse)
+def ejecutivo_page() -> str:
+    return EXEC_PAGE
+
+
+@app.get("/api/ejecutivo")
+def ejecutivo_api(alcance: str = "auto") -> JSONResponse:
+    """Vista ejecutiva: riesgo por app y tendencia, SLA, ahorro y ruido, controles que más rinden y estrategias."""
+    feed = list(FEED)
+    solo = alcance == "webhook" or (alcance == "auto" and bool(feed))
+    r = run(DATA, extra_alerts=[x["alerta"] for x in feed])
+    try:
+        recs = AUDIT.recent(30)
+    except Exception:  # sin lectura de auditoría: la tendencia queda vacía, el resto sigue
+        recs = []
+    return JSONResponse(json.loads(json.dumps(build_executive(r, feed, recs, solo), default=str)))
+
+
+@app.get("/api/intel")
+def intel_api() -> dict:
+    """Estado de la inteligencia de amenazas real (CISA KEV y EPSS de FIRST)."""
+    return intel.current()

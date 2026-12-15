@@ -136,11 +136,20 @@ def parse_event(event: str, payload: dict, kb: dict) -> dict | None:
         pkg = (dep.get("package") or {}).get("name")
         cve = adv.get("cve_id") or adv.get("ghsa_id")
         sev = (alert.get("security_vulnerability") or {}).get("severity") or adv.get("severity")
+        epss = None
+        e = adv.get("epss")
+        e = e[0] if isinstance(e, list) and e else e
+        if isinstance(e, dict):
+            try:
+                epss = float(e.get("percentage"))
+            except (TypeError, ValueError):
+                epss = None
         return {**base, "ref": f"GH-DB-{repo_gh}-{number}", "source": "Dependabot", "kind": "dependency",
                 "rule": _clean(cve, 40), "cwe": "CWE-1395", "severity": SEVERITY.get(sev, "medium"),
                 "title": f'{_clean(pkg, 120)}: {_clean(adv.get("summary"))}',
                 "file": _clean(dep.get("manifest_path"), 200), "line": None,
-                "cve": _clean(cve, 40), "scope": dep.get("scope") if dep.get("scope") in ("runtime", "development") else "runtime",
+                "cve": _clean(cve, 40), "epss": epss,
+                "scope": dep.get("scope") if dep.get("scope") in ("runtime", "development") else "runtime",
                 "package": _clean(pkg, 120)}
 
     # secret_scanning_alert

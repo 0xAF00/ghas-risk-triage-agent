@@ -285,6 +285,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
             { name: 'AZURE_CLIENT_ID', value: uami.properties.clientId }
             { name: 'AZURE_RUNTIME_SIGNALS', value: azureRuntimeSignals }
             { name: 'AZURE_SUBSCRIPTION_ID', value: subscription().subscriptionId }
+            { name: 'INTEL_LIVE', value: '1' }
           ]
           probes: [
             { type: 'Liveness', httpGet: { path: '/healthz', port: 8000 }, periodSeconds: 30 }

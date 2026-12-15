@@ -7,12 +7,15 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 
 ## Estructura
 - `triage/` motor: `ingest` → `pipeline` (normalizar, enriquecer, pisos, mapear, motor de reglas) → `debate` → `outputs`; `engine.py` = punto de entrada y escenarios what-if.
-- `app/main.py` app web en vivo (FastAPI): `/`, `/healthz`, `/api/results`, `/api/simulate`, `/api/upload-sarif`, `/api/webhook/github`, `/api/webhook/feed`, `/api/webhook/results`, `/pipeline` y `/api/pipeline` (vista de punta a punta), `/api/docs`.
+- `app/main.py` app web en vivo (FastAPI): `/`, `/healthz`, `/api/results`, `/api/simulate`, `/api/upload-sarif`, `/api/webhook/github`, `/api/webhook/feed`, `/api/webhook/results`, `/pipeline` y `/api/pipeline` (vista técnica de punta a punta), `/ejecutivo` y `/api/ejecutivo` (vista ejecutiva), `/api/intel`, `/api/azure-runtime`, `/api/docs`.
 - `triage/integrations.py` MDASH y Microsoft Perception **simulados** (datos en `data/integraciones/`): MDASH aporta
   validación de explotabilidad (no cambia el puntaje; "no alcanzable" solo marca revisión), Perception aporta
   exposición observada (peor caso frente al AS-IS) y drift. Integración real: `docs/integraciones.md`.
 - `triage/azure_runtime.py` exposición **real** en Azure (Resource Graph + Defender for Cloud) con la Managed Identity,
   solo lectura, activa con `AZURE_RUNTIME_SIGNALS=1`. Detalle y estado de cada herramienta: `docs/herramientas-reales.md`.
+- `triage/ssvc.py` + `data/kb/ssvc.yaml` SSVC de CISA (Coordinator 2.0.3) como **lente de comparación**: no cambia la
+  prioridad oficial. `triage/intel.py` KEV (CISA) y EPSS (FIRST) en vivo con `INTEL_LIVE=1` (respaldo: `data/intel`).
+  `triage/executive.py` modelo de la vista ejecutiva; campañas por causa raíz en `triage/outputs.py`.
 - `data/kb/reglas_externas.yaml` mapeo de Bandit e IaC (Checkov) a CWE: es gobierno, igual que `policies.yaml`.
 - `triage/webhook.py` (eventos GHAS firmados → alertas), `triage/audit.py` (auditoría encadenada, local o Blob WORM), `triage/workitem.py` (vista previa ADO).
 - `infra/main.bicep` infraestructura de Azure; `docs/mvp-azure.md` alcance y despliegue.
@@ -25,7 +28,7 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 ```bash
 pip install -r requirements.txt
 pip install -r requirements-dev.txt
-python -m pytest -q tests                         # deben pasar 30
+python -m pytest -q tests                         # deben pasar 36
 uvicorn app.main:app --reload --port 8000         # local: http://localhost:8000
 python -m triage run && python -m triage demo     # salidas estáticas en out/
 ```
@@ -59,4 +62,6 @@ reportar la política que bloquea y proponer alternativas (otra suscripción de 
 - No bloquear (lock) la política WORM en la demo: impediría borrar el grupo de recursos.
 - Mantener la app sin estado: los escenarios se calculan en memoria por solicitud. Única excepción: el feed
   acotado de alertas del webhook, que al arrancar se reconstruye desde la auditoría (últimos 7 días); la fuente
-  de verdad es la auditoría. La señal de Azure es una caché derivada (se vuelve a pedir cada 10 min).
+  de verdad es la auditoría. La señal de Azure y la caché de KEV/EPSS son derivadas y se vuelven a pedir.
+- SSVC y las campañas son lentes: no cambian la prioridad oficial. Para que una estrategia mande hay que cambiar
+  `policies.yaml`, y eso lo decide el usuario.
