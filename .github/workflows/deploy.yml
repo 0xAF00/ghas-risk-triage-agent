@@ -36,6 +36,8 @@ jobs:
       RG: rg-appsec-ghas-triage-mvp
       LOCATION: eastus2
       PREFIX: ghastri
+      OPENAI_ACCOUNT: mdash-sandbox-resource   # Foundry del sandbox (claves deshabilitadas; solo Managed Identity)
+      OPENAI_DEPLOYMENT: triage-gpt-5-4-mini
       MY_IP: ${{ inputs.my_ip }}
     steps:
       - uses: actions/checkout@v4
@@ -69,9 +71,15 @@ jobs:
             SECRET=$(openssl rand -hex 32); echo "::add-mask::$SECRET"
             echo "Secreto HMAC nuevo guardado en Key Vault: léelo desde el portal para configurar el webhook." >> "$GITHUB_STEP_SUMMARY"
           fi
+          # Capa de IA: solo si el recurso y el deployment existen en el grupo (si no, queda apagada).
+          OAI_ACC=""; OAI_DEP=""
+          if az cognitiveservices account deployment show -g "$RG" -n "$OPENAI_ACCOUNT" --deployment-name "$OPENAI_DEPLOYMENT" -o none 2>/dev/null; then
+            OAI_ACC="$OPENAI_ACCOUNT"; OAI_DEP="$OPENAI_DEPLOYMENT"
+          fi
           jq -n --arg loc "$LOCATION" --arg prefix "$PREFIX" --arg ip "$MY_IP" --argjson hooks "$HOOKS" \
-                --argjson worm "$WORM" --arg secret "$SECRET" \
-            '{location:$loc, prefix:$prefix, myIp:$ip, githubHookCidrs:$hooks, configureWorm:$worm, webhookSecret:$secret}' \
+                --argjson worm "$WORM" --arg secret "$SECRET" --arg oacc "$OAI_ACC" --arg odep "$OAI_DEP" \
+            '{location:$loc, prefix:$prefix, myIp:$ip, githubHookCidrs:$hooks, configureWorm:$worm, webhookSecret:$secret,
+              openaiAccountName:$oacc, openaiDeployment:$odep}' \
             > "$RUNNER_TEMP/base.json"
 
       - name: 1/3 Infraestructura base

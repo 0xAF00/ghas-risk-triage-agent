@@ -53,6 +53,12 @@ param azureRuntimeSignals string = '1'
 @description('Repo de GitHub cuyo runtime es esta Container App (tag repo, convención del onboarding).')
 param appRepoTag string = 'ghas-risk-triage-agent'
 
+@description('Recurso de Azure AI Foundry/OpenAI existente en este grupo (vacío = capa de IA apagada).')
+param openaiAccountName string = ''
+
+@description('Deployment del modelo que redacta el sustento (p. ej. triage-gpt-5-4-mini).')
+param openaiDeployment string = ''
+
 param tags object = {
   proyecto: 'ghas-triage-mvp'
   datos: 'ficticios'
@@ -76,6 +82,7 @@ var roles = {
   blobDataContributor: 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
   reader: 'acdd72a7-3385-48ef-bd42-f606fba81ae7'
   securityReader: '39bc4728-0917-49c7-9d2c-d95423bc2eb4'
+  openaiUser: '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd' // Cognitive Services OpenAI User: solo inferencia
 }
 
 // ---------------------------------------------------------------- Identidad de la app (C-credencial única)
@@ -220,6 +227,23 @@ resource runtimeSecReader 'Microsoft.Authorization/roleAssignments@2022-04-01' =
   }
 }
 
+// Capa de IA: la identidad del agente solo puede invocar modelos de este recurso (sin claves, sin administrar).
+var iaActiva = !empty(openaiAccountName) && !empty(openaiDeployment)
+
+resource openai 'Microsoft.CognitiveServices/accounts@2024-10-01' existing = if (iaActiva) {
+  name: openaiAccountName
+}
+
+resource openaiUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (iaActiva) {
+  name: guid(resourceGroup().id, openaiAccountName, uami.id, roles.openaiUser)
+  scope: openai
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.openaiUser)
+    principalId: uami.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
 // ---------------------------------------------------------------- Entorno de Container Apps
 resource env 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: names.env
@@ -286,6 +310,9 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
             { name: 'AZURE_RUNTIME_SIGNALS', value: azureRuntimeSignals }
             { name: 'AZURE_SUBSCRIPTION_ID', value: subscription().subscriptionId }
             { name: 'INTEL_LIVE', value: '1' }
+            { name: 'AZURE_OPENAI_ENDPOINT', value: iaActiva ? 'https://${openaiAccountName}.cognitiveservices.azure.com/' : '' }
+            { name: 'AZURE_OPENAI_DEPLOYMENT', value: iaActiva ? openaiDeployment : '' }
+            { name: 'LLM_MAX_LLAMADAS_DIA', value: '300' }
           ]
           probes: [
             { type: 'Liveness', httpGet: { path: '/healthz', port: 8000 }, periodSeconds: 30 }

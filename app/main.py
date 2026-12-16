@@ -21,7 +21,7 @@ from triage.audit import AuditLog, decision_record
 from triage.ingest import parse_sarif_doc
 from triage.kb import load_kb
 from triage.resumen import build as build_resumen
-from triage import bandeja
+from triage import bandeja, llm
 from triage.pipeline_view import build as build_pipeline
 from triage.webhook import DeliveryCache, WebhookError, parse_close, parse_event, verify_signature, reclasificar
 from triage.workitem import ado_patch
@@ -110,7 +110,7 @@ def healthz() -> dict:
     return {"ok": True, "hallazgos": len(BASE["hallazgos"]), "webhook": bool(os.environ.get("GITHUB_WEBHOOK_SECRET")),
             "auditoria": "blob" if os.environ.get("AUDIT_STORAGE_ACCOUNT") else "local",
             "alertas_webhook": len(FEED), "azure_runtime": azure_runtime.current()["estado"],
-            "intel": intel.current()["estado"]}
+            "intel": intel.current()["estado"], "ia": "activa" if llm.enabled() else "inactiva"}
 
 
 @app.get("/api/escenarios")
@@ -292,6 +292,23 @@ def item_api(hallazgo_id: str) -> JSONResponse:
     if d is None:
         raise HTTPException(404, "Hallazgo no encontrado o ya cerrado")
     return JSONResponse(json.loads(json.dumps(d, default=str)))
+
+
+@app.post("/api/item/{hallazgo_id}/ia")
+def item_ia(hallazgo_id: str) -> JSONResponse:
+    """Capa no determinista: el modelo redacta el sustento y propone hipótesis. No cambia la prioridad.
+    Solo P1/P2, con caché y tope diario; ante cualquier falla devuelve el motivo y la vista sigue igual."""
+    r = run(DATA, extra_alerts=_abiertas())
+    f = next((x for x in r["hallazgos"] if x["id"] == hallazgo_id[:120]), None)
+    if f is None:
+        raise HTTPException(404, "Hallazgo no encontrado o ya cerrado")
+    return JSONResponse(llm.redactar(f, AUDIT))
+
+
+@app.get("/api/ia")
+def ia_estado() -> JSONResponse:
+    """Uso de la capa de IA: llamadas del día, tokens, descartes y errores."""
+    return JSONResponse(llm.estado())
 
 
 @app.get("/api/intel")

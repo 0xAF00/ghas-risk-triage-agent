@@ -77,6 +77,8 @@ button,select,input{font:inherit;color:inherit}
 details summary{cursor:pointer;color:var(--mute);font-size:14px;margin-top:4px}
 pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding:10px;border-radius:8px}
 .closed{margin-top:14px}
+.ia{border:1px dashed var(--line);border-radius:8px;padding:10px 12px;margin-top:6px;font-size:14px}
+.ia .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--up);margin-bottom:4px}
 .closed li{font-size:14px}
 </style>
 </head>
@@ -184,6 +186,7 @@ const det = async id => {
     <div class="mute" style="font-size:14px">${esc(X.id)} · ${esc(Q.tipo)} · ${esc(Q.cwe || '')}${Q.cve ? ' · ' + esc(Q.cve) : ''}</div>
     <h3>Por qué esta prioridad</h3>
     <ol class="tl">${X.por_que.pasos.map(p => `<li><b>${esc(p.paso)}</b><span class="mute">${esc(p.texto)}</span></li>`).join('')}</ol>
+    <h3>Sustento redactado por IA</h3><div class="ia" id="ia"><span class="mute">Consultando al modelo…</span></div>
     <h3>Cómo se corrige</h3>
     <p style="margin:0;font-size:14px">${X.como.patron ? `<b>${esc(X.como.patron)}</b>` : '<span class="mute">Sin patrón de la línea base para este CWE.</span>'}</p>
     ${X.como.acciones.length ? `<p class="mute" style="font-size:13px;margin:6px 0 0">Acción de mayor palanca: ${X.como.acciones.map(a => esc(a.accion)).join('; ')}</p>` : ''}
@@ -205,6 +208,22 @@ const det = async id => {
      ${E.debate.length ? `<ul class="ev">${E.debate.map(d => `<li><b>${esc(d.rol)}</b> (${esc(d.control)}): ${esc(d.texto)}</li>`).join('')}</ul>` : ''}
      <pre>${esc(X.tecnico.map(s => `${s.paso}: ${s.resultado}\n  ${s.detalle}`).join('\n'))}</pre>
     </details>`;
+  ia(X.id);
+};
+
+// Capa no determinista: redacta y propone; la prioridad de arriba no cambia.
+const ia = async id => {
+  const box = $('ia'); if (!box) return;
+  try {
+    const r = await fetch('api/item/' + encodeURIComponent(id) + '/ia', {method: 'POST'});
+    const J = await r.json();
+    if (sel !== id || !$('ia')) return;
+    if (J.estado !== 'ok') { box.innerHTML = `<span class="mute">${esc(J.motivo || 'Sin redacción de IA.')}</span>`; return; }
+    box.innerHTML = `<span class="tag">IA · propone, no decide</span>
+      <p style="margin:2px 0 6px">${esc(J.sustento)}</p>
+      ${J.hipotesis && J.hipotesis.length ? `<b style="font-size:13px">Hipótesis para el purple team (no verificadas)</b><ul style="margin:4px 0 0;padding-left:18px">${J.hipotesis.map(h => `<li>${esc(h)}</li>`).join('')}</ul>` : ''}
+      <div class="mute" style="font-size:12px;margin-top:6px">${esc(J.modelo)} · ${esc(J.generado)}${J.desde_cache ? ' · desde caché' : ''}${J.auditoria_hash ? ' · auditoría ' + esc(String(J.auditoria_hash).slice(0, 12)) + '…' : ''}</div>`;
+  } catch (e) { box.innerHTML = '<span class="mute">El modelo no respondió; vale el sustento determinista.</span>'; }
 };
 
 const load = async () => {

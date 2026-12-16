@@ -146,7 +146,8 @@ def build(results: dict, kb: dict, feed: list[dict], solo_webhook: bool, azure: 
         "ssvc_coincide": sum(1 for f in fs if (f.get("ssvc") or {}).get("discrepancia") == 0),
     }
 
-    llm_activo = bool(os.environ.get("AZURE_OPENAI_ENDPOINT") and os.environ.get("AZURE_OPENAI_DEPLOYMENT"))
+    from .llm import enabled as llm_enabled
+    llm_activo = llm_enabled()
     ia = {
         "piezas": [
             {"nombre": "Redacción del sustento", "estado": "real" if llm_activo else "pendiente",

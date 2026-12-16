@@ -66,3 +66,17 @@ el siguiente refresco (id de recurso `.../repos/ghas-triage-lab`).
    (se anunció soporte de API y MCP). Mientras tanto, la exposición real sale de Azure Resource Graph.
 
 Fuentes: Microsoft Learn, "Codename MDASH" (overview, FAQ, Defender CLI, CI/CD) y el blog de Perception en Ignite 2026.
+
+
+## Capa de IA (no determinista) — activa desde 2026-12-15
+
+- **Modelo:** `gpt-5.4-mini` versión 2026-03-17, deployment `triage-gpt-5-4-mini`, SKU Data Zone Standard (EE. UU.),
+  50K TPM, en `mdash-sandbox-resource` (East US 2). La suscripción sigue en el nivel gratuito de cuota; este modelo
+  en Data Zone sí tenía cupo. MDASH sigue bloqueado (requiere gpt-5.4, gpt-5.3-codex y gpt-5.4-mini en Global Standard).
+- **Acceso:** solo la Managed Identity del agente, con el rol Cognitive Services OpenAI User sobre ese recurso
+  (definido en `infra/main.bicep`). Las claves locales del recurso están deshabilitadas (`disableLocalAuth=true`).
+- **Qué hace:** redacta el sustento de P1 y P2 y propone hasta 3 hipótesis para el purple team, con hechos del motor
+  (sin código del repo). Si el texto menciona otra prioridad, se descarta. Cada redacción queda en la auditoría
+  (hash de entrada y de salida).
+- **Gasto:** caché por hallazgo y estado, tope diario de 300 llamadas y presupuesto de la suscripción de US$ 100/mes
+  con avisos por correo al 50 % y 80 % del gasto real y al 100 % del gasto proyectado. El presupuesto avisa; no corta.

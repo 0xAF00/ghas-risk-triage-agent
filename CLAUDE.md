@@ -19,6 +19,10 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
   `triage/executive.py` modelo de la vista ejecutiva; campañas por causa raíz en `triage/outputs.py`.
 - Trivy (lab, fijado por SHA por CVE-2026-33634): CVE → dependencia (se fusiona con Dependabot), secretos → secreto,
   configuraciones → IaC. Parser en `triage/webhook.py` (`_trivy`).
+- `triage/llm.py` capa no determinista **real**: Azure OpenAI `triage-gpt-5-4-mini` (Data Zone, 50K TPM) en
+  `mdash-sandbox-resource`, solo Managed Identity (claves deshabilitadas). Redacta el sustento de P1/P2 y propone
+  hipótesis; no decide. Caché por hallazgo, tope `LLM_MAX_LLAMADAS_DIA`, auditoría por redacción. Endpoints
+  `POST /api/item/{id}/ia` y `/api/ia`. Presupuesto de la suscripción: US$ 100/mes con avisos (50/80/100 %).
 - `data/kb/reglas_externas.yaml` mapeo de Bandit e IaC (Checkov, Trivy) a CWE: es gobierno, igual que `policies.yaml`.
 - `triage/webhook.py` (eventos GHAS firmados → alertas; `parse_close`: corregida/descartada/reabierta, auditadas y
   respetadas al reconstruir el feed; la cola solo prioriza alertas abiertas), `triage/audit.py` (auditoría encadenada, local o Blob WORM), `triage/workitem.py` (vista previa ADO).
@@ -32,7 +36,7 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 ```bash
 pip install -r requirements.txt
 pip install -r requirements-dev.txt
-python -m pytest -q tests                         # deben pasar 51
+python -m pytest -q tests                         # deben pasar 56
 uvicorn app.main:app --reload --port 8000         # local: http://localhost:8000
 python -m triage run && python -m triage demo     # salidas estáticas en out/
 ```
@@ -69,5 +73,7 @@ reportar la política que bloquea y proponer alternativas (otra suscripción de 
 - Mantener la app sin estado: los escenarios se calculan en memoria por solicitud. Única excepción: el feed
   acotado de alertas del webhook, que al arrancar se reconstruye desde la auditoría (últimos 7 días); la fuente
   de verdad es la auditoría. La señal de Azure y la caché de KEV/EPSS son derivadas y se vuelven a pedir.
+- La IA propone y redacta; nunca decide. Si su texto menciona otra prioridad, se descarta. No subir capacidad del
+  deployment, cambiar de modelo ni subir el tope diario sin pedirlo el usuario (presupuesto acordado: US$ 100).
 - SSVC y las campañas son lentes: no cambian la prioridad oficial. Para que una estrategia mande hay que cambiar
   `policies.yaml`, y eso lo decide el usuario.
