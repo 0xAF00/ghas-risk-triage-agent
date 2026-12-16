@@ -204,6 +204,12 @@ async def github_webhook(request: Request) -> JSONResponse:
             "work_item_ado": ado_patch(finding, alert.get("html_url")), "estado": "abierta", "cierre": None}
     for viejo in [x for x in FEED if x["alerta"]["ref"] == alert["ref"]]:  # reapertura: reemplaza la entrada
         FEED.remove(viejo)
+    # Las demás alertas del mismo hallazgo (p. ej. Bandit fusionado con CodeQL) muestran la prioridad vigente,
+    # no la que tenían al llegar solas.
+    for x in FEED:
+        if x["alerta"]["ref"] in finding["refs"]:
+            x.update({"hallazgo": finding["id"], "prioridad": finding["prioridad"], "sla_dias": finding["sla_dias"],
+                      "sustento": finding["sustento"]})
     FEED.appendleft(item)
     return JSONResponse(json.loads(json.dumps(item, default=str)), status_code=202)
 

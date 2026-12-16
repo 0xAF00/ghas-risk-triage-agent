@@ -1,0 +1,25 @@
+# Validaciones ESPECÍFICAS por hallazgo que habilitan el crédito de un control (planificador, pol v3).
+# Las llenan el purple team (prueba sobre el endpoint) o MDASH real. Una señal simulada nunca valida.
+# Datos ficticios (Contoso Bank / laboratorio).
+schema_version: "0.1"
+validaciones:
+  - control: CB-WAF-SQLI-01          # ficticio: el purple team probó la variante de onboarding-api
+    repo: onboarding-api
+    regla: java/sql-injection
+    archivo: src/main/java/cb/onb/ClienteRepository.java
+    resultado: bloqueado
+    fuente: purple
+    prueba: purple-sqli-onboarding-cliente-v1
+    fecha: 2026-11-25
+    vence: 2027-02-23
+    simulado: false
+#  - control: CB-WAF-SQLI-01
+#    repo: ghas-triage-lab
+#    regla: py/sql-injection          # regla o CWE del hallazgo
+#    archivo: app/repositorio.py      # opcional: acota a la ubicación
+#    resultado: bloqueado             # bloqueado | no_bloqueado
+#    fuente: purple                   # purple | MDASH
+#    prueba: purple-sqli-orderby-v1
+#    fecha: 2026-12-17
+#    vence: 2027-03-17
+#    simulado: false

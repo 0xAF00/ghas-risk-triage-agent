@@ -34,7 +34,9 @@ def test_modo_registro_y_evidencia_vencida_sin_credito():
 
 def test_control_corregido_da_un_nivel_y_netpol_refuta_ruta():
     f = _f(["cf_nextmw_bloqueo", "apim_soap_reprueba"])          # implican el paquete
-    assert f["CX-502"]["prioridad"] == "P2" and f["CX-506"]["prioridad"] == "P2"
+    # pol v3: el crédito que baja un candidato P1 espera validación específica (purple o MDASH real)
+    assert f["CX-502"]["prioridad"] == "P1" and f["CX-506"]["prioridad"] == "P1"
+    assert f["CX-502"]["validacion_pendiente"]["control"] and f["CX-506"]["validacion_pendiente"]
     byp = f["CX-506"]["creditos"][0]["bypasses"]
     assert any(b["id"] == "BYP-RUTA-ALTERNA" and b["refutado"] for b in byp)
 

@@ -56,6 +56,8 @@ button,select,input{font:inherit;color:inherit}
 .pl.vencido{color:var(--crit)}.pl.vencido::before{content:"✕ "}
 .pl.por_vencer{color:var(--warn)}.pl.por_vencer::before{content:"! "}
 .pl.en_plazo{color:var(--good)}.pl.en_plazo::before{content:"✓ "}
+.pl.gate{color:var(--ink)}.pl.gate::before{content:"⛔ "}
+.callout{border:1px solid currentColor;border-radius:8px;padding:8px 10px;margin:10px 0 0;font-size:14px}
 .up{color:var(--up);font-size:12px;font-weight:600}
 .empty{color:var(--mute);font-size:14px;padding:24px;text-align:center}
 .det{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 20px;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
@@ -113,6 +115,9 @@ pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding:10px;border
   </div>
   <div class="layout">
    <div>
+    <details class="closed panel" id="gateBox" open hidden><summary id="gateSum">Gate de PR</summary>
+     <p class="mute" style="font-size:13px;margin:4px 0">Solo existen en pull requests: se corrigen antes del merge, sin SLA ni ticket de backlog.</p>
+     <div class="list" id="gate" role="list"></div></details>
     <div class="list" id="list" role="list"></div>
     <details class="closed panel" id="closedBox"><summary id="closedSum">Cerradas</summary><ul class="ev" id="closed"></ul></details>
    </div>
@@ -127,7 +132,7 @@ const P = ['P1', 'P2', 'P3', 'P4'];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const $ = id => document.getElementById(id);
 const pill = p => `<span class="pill ${esc(p)}">${esc(p)}</span>`;
-const plazoTxt = z => z.estado === 'vencido' ? `vencido hace ${-z.dias} d` : `vence en ${z.dias} d`;
+const plazoTxt = z => z.estado === 'gate' ? `gate de PR${z.prs && z.prs.length ? ' #' + z.prs.join(', #') : ''}` : z.estado === 'vencido' ? `vencido hace ${-z.dias} d` : `vence en ${z.dias} d`;
 const gh = u => typeof u === 'string' && u.startsWith('https://github.com/') ? u : null;
 let D = null, alc = 'auto', fP = null, sel = decodeURIComponent(location.hash.slice(1)) || null;
 
@@ -137,7 +142,9 @@ const drawTop = () => {
   const C = D.conteos;
   $('tiles').innerHTML = P.map(p => `<button type="button" class="tile" style="--c:var(--${p.toLowerCase()})" data-p="${p}" aria-pressed="${fP === p}">
     <div class="k">${p}</div><div class="v">${C[p]}</div><div class="s">${{P1: 'atender en 7 días', P2: 'en 30 días', P3: 'en 90 días', P4: 'en 180 días'}[p]}</div></button>`).join('');
-  $('stats').innerHTML = `<span><b>${C.vencidos}</b> vencidos</span><span><b>${C.por_vencer}</b> vencen en 7 días</span><span><b>${C.corregidas}</b> corregidas</span><span><b>${C.descartadas}</b> descartadas (aceptación de riesgo)</span>`;
+  $('stats').innerHTML = `<span><b>${C.vencidos}</b> vencidos</span><span><b>${C.por_vencer}</b> vencen en 7 días</span><span><b>${C.corregidas}</b> corregidas</span><span><b>${C.descartadas}</b> descartadas (aceptación de riesgo)</span>`
+    + (C.gate_pr ? `<span><b>${C.gate_pr}</b> en gate de PR</span>` : '')
+    + (C.validaciones_pendientes ? `<span><b>${C.validaciones_pendientes}</b> esperan validación (purple / MDASH)</span>` : '');
   opts($('fApp'), 'Todas las apps', D.filtros.apps);
   opts($('fTipo'), 'Todos los tipos', D.filtros.tipos);
   opts($('fTool'), 'Todas las herramientas', D.filtros.herramientas);
@@ -149,7 +156,16 @@ const filtered = () => {
     && (!h || i.herramientas.includes(h)) && (!q || `${i.titulo} ${i.archivo} ${i.id}`.toLowerCase().includes(q)));
 };
 
+const fila = i => `<button type="button" class="row" role="listitem" data-id="${esc(i.id)}" aria-current="${i.id === sel}">
+    <span>${pill(i.prioridad)}</span>
+    <span><span class="t">${esc(i.titulo)}</span>
+     <span class="m" style="display:block">${esc(i.app)} · ${esc(i.tipo)} · ${esc(i.herramientas.join(' + '))}${i.validacion_pendiente ? ' · espera validación' : ''}</span></span>
+    <span class="pl ${esc(i.plazo.estado)}">${esc(plazoTxt(i.plazo))}</span></button>`;
 const drawList = () => {
+  const G = D.gate || [];
+  $('gateBox').hidden = !G.length;
+  $('gateSum').textContent = `Gate de PR (${G.length})`;
+  $('gate').innerHTML = G.map(fila).join('');
   const L = filtered();
   $('list').innerHTML = L.length ? L.map(i => `<button type="button" class="row" role="listitem" data-id="${esc(i.id)}" aria-current="${i.id === sel}">
     <span>${pill(i.prioridad)}</span>
@@ -174,16 +190,19 @@ const det = async id => {
   const ubic = Q.ubicaciones.map(u => `<li class="loc"><b>${esc(u.source)}</b> · ${esc(u.repo)} / ${esc(u.file)}${u.line ? ':' + esc(u.line) : ''}
      ${gh(u.url) ? ` · <a href="${esc(gh(u.url))}" target="_blank" rel="noopener noreferrer">abrir en GitHub</a>` : ''}
      <div class="mute" style="font-size:12px">${u.recibido ? 'recibido ' + esc(u.recibido) : 'dato de ejemplo'}${u.auditoria ? ' · auditoría ' + esc(String(u.auditoria).slice(0, 12)) + '…' : ''}</div></li>`).join('');
-  const ctrls = E.controles.map(c => `<li><span class="${c.elegible ? 'ok' : 'no'}">${c.elegible ? '✓ Baja la prioridad' : '✕ No baja'}</span> · <b>${esc(c.control)}</b>
+  const ctrls = E.controles.map(c => `<li><span class="${c.suspendido ? 'no' : c.elegible ? 'ok' : 'no'}">${c.suspendido ? '⏸ En espera de validación' : c.elegible ? '✓ Baja la prioridad' : '✕ No baja'}</span> · <b>${esc(c.control)}</b>
      <div class="mute">${esc(c.elegible ? c.evidencia : c.motivo)}</div></li>`).join('');
+  const VP = X.validacion_pendiente, GT = X.gate;
   const amen = E.amenazas.map(t => `<li><b>${esc(t.id)}</b> · ${esc(t.titulo)}</li>`).join('');
   const rt = [R.azure_observado === true ? 'Azure ve recursos desplegados de este repo' : R.azure_observado === false ? 'Azure no ve nada desplegado de este repo' : 'Sin lectura de Azure',
     R.defender_devops ? `Defender for Cloud: ${R.defender_devops} recomendación(es) sobre el repo` : '',
     R.perception ? `Perception (simulado): ${R.drift && R.drift.length ? 'cambio frente a la arquitectura' : 'confirma la arquitectura'}` : ''].filter(Boolean);
   const sv = E.ssvc;
   $('det').innerHTML = `
-    <div>${pill(X.prioridad)} <span class="pl ${esc(X.plazo.estado)}">${esc(plazoTxt(X.plazo))} (${esc(X.plazo.vence)})</span>${X.antes !== X.prioridad ? ` <span class="mute" style="font-size:13px">· la herramienta decía ${esc(X.antes)}</span>` : ''}</div>
+    <div>${pill(X.prioridad)} <span class="pl ${esc(X.plazo.estado)}">${esc(plazoTxt(X.plazo))}${X.plazo.vence ? ' (' + esc(X.plazo.vence) + ')' : ''}</span>${X.antes !== X.prioridad ? ` <span class="mute" style="font-size:13px">· la herramienta decía ${esc(X.antes)}</span>` : ''}</div>
     <h2>${esc(X.titulo)}</h2>
+    ${GT ? `<div class="callout"><b>Gate de PR</b> · ${esc(GT.accion)}${GT.prs.length ? ' (PR #' + GT.prs.map(esc).join(', #') + ')' : ''}${GT.bloquea_merge ? ' · debe bloquear el merge' : ''}. No entra al backlog; si llega a main, pasa a producción con SLA.</div>` : ''}
+    ${VP ? `<div class="callout"><b>Planificador</b> · ${esc(VP.pregunta)} Se pidió a ${esc(VP.especialistas.join(' o '))}; ${esc(VP.efecto)}.</div>` : ''}
     <div class="mute" style="font-size:14px">${esc(X.id)} · ${esc(Q.tipo)} · ${esc(Q.cwe || '')}${Q.cve ? ' · ' + esc(Q.cve) : ''}</div>
     <h3>Por qué esta prioridad</h3>
     <ol class="tl">${X.por_que.pasos.map(p => `<li><b>${esc(p.paso)}</b><span class="mute">${esc(p.texto)}</span></li>`).join('')}</ol>

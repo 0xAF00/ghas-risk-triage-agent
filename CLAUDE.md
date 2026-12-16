@@ -20,7 +20,7 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 - Trivy (lab, fijado por SHA por CVE-2026-33634): CVE → dependencia (se fusiona con Dependabot), secretos → secreto,
   configuraciones → IaC. Parser en `triage/webhook.py` (`_trivy`).
 - `triage/llm.py` capa no determinista **real**: Azure OpenAI `triage-gpt-5-4-mini` (Data Zone, 50K TPM) en
-  `mdash-sandbox-resource`, solo Managed Identity (claves deshabilitadas). Redacta el sustento de P1/P2 y propone
+  `triage-paygo-ai-0x` (suscripción de pago por uso, vía `OPENAI_ENDPOINT`; respaldo: `mdash-sandbox-resource`), solo Managed Identity (claves deshabilitadas). Redacta el sustento de P1/P2 y propone
   hipótesis; no decide. Caché por hallazgo, tope `LLM_MAX_LLAMADAS_DIA`, auditoría por redacción. Endpoints
   `POST /api/item/{id}/ia` y `/api/ia`. Presupuesto de la suscripción: US$ 100/mes con avisos (50/80/100 %).
 - `triage/perception.py` + `web/perception.html` Microsoft Perception **real** (Graph beta, delegado): la API no admite
@@ -41,7 +41,7 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 ```bash
 pip install -r requirements.txt
 pip install -r requirements-dev.txt
-python -m pytest -q tests                         # deben pasar 60
+python -m pytest -q tests                         # deben pasar 63
 uvicorn app.main:app --reload --port 8000         # local: http://localhost:8000
 python -m triage run && python -m triage demo     # salidas estáticas en out/
 ```
@@ -81,5 +81,8 @@ reportar la política que bloquea y proponer alternativas (otra suscripción de 
   de verdad es la auditoría. La señal de Azure y la caché de KEV/EPSS son derivadas y se vuelven a pedir.
 - La IA propone y redacta; nunca decide. Si su texto menciona otra prioridad, se descarta. No subir capacidad del
   deployment, cambiar de modelo ni subir el tope diario sin pedirlo el usuario (presupuesto acordado: US$ 100).
+- Política v3 (`docs/decision-planificador.md`): el crédito que baja un candidato P1 exige validación específica en
+  `data/kb/validaciones.yaml` (purple o MDASH real; lo simulado no valida); las alertas que solo existen en un PR van
+  al carril PR (gate, sin SLA); la fuente principal del hallazgo es la alerta de GHAS con más evidencia.
 - SSVC y las campañas son lentes: no cambian la prioridad oficial. Para que una estrategia mande hay que cambiar
   `policies.yaml`, y eso lo decide el usuario.

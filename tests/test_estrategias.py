@@ -102,7 +102,7 @@ def test_vista_ejecutiva_y_tecnica(client):
     ex = client.get("/api/ejecutivo").json()
     assert ex["meta"]["solo_webhook"] and ex["meta"]["visibles"] == 1
     assert sum(d["P2"] + d["P1"] for d in ex["tendencia"]) == 1
-    assert ex["sla"][0]["estado"] == "en_plazo" and ex["estrategias"]["decisiones"]
+    assert ex["sla"][0]["prioridad"] == "P1" and ex["sla"][0]["estado"] == "por_vencer" and ex["estrategias"]["decisiones"]
     todo = client.get("/api/ejecutivo?alcance=todo").json()
     assert todo["kpis"]["urgentes_agente"] >= 1 and todo["controles"]["campanas"]
     pv = client.get("/api/pipeline?alcance=todo").json()

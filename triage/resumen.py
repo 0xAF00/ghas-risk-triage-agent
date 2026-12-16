@@ -81,9 +81,13 @@ def _plano(f: dict) -> list[dict]:
         reg = f'Regla fija {f["regla_fija"]}'
     else:
         reg = f'Puntaje {f.get("puntaje")} según la política'
-        eleg = [c for c in f.get("creditos") or [] if c.get("elegible")]
+        eleg = [c for c in f.get("creditos") or [] if c.get("elegible") and not c.get("suspendido")]
+        susp = [c for c in f.get("creditos") or [] if c.get("suspendido")]
         if eleg:
-            reg += f'; baja un nivel porque {eleg[0]["control"]} tiene evidencia vigente'
+            reg += (f'; baja un nivel porque {eleg[0]["control"]} tiene evidencia vigente'
+                    + (" y una validación específica de este hallazgo" if eleg[0].get("validacion") else ""))
+        elif susp:
+            reg += f'; {susp[0]["control"]} tiene evidencia para la familia de ataque, pero no para esta variante: no baja'
         elif f.get("creditos"):
             c = f["creditos"][0]
             reg += f'; no baja por {c["control"]}: {str(c.get("motivo") or "sin evidencia vigente").rstrip(".")}'
@@ -101,8 +105,12 @@ def _plano(f: dict) -> list[dict]:
     if f.get("perception"):
         rt.append("Perception (simulado) " + ("ve un cambio frente a la arquitectura" if f["perception"].get("drift") else "confirma la arquitectura"))
     pasos.append({"paso": "Validación en runtime", "texto": "; ".join(rt) or "Sin señal de runtime"})
+    vp = f.get("validacion_pendiente")
+    if vp:
+        pasos.append({"paso": "Planificador", "texto": f'{vp["pregunta"]} Se pidió a {" o ".join(vp["especialistas"])}; {vp["efecto"]}.'})
     pasos.append({"paso": "Decisión", "texto": f'{f["prioridad"]} (GHAS solo habría dicho {f["prioridad_antes"]}): '
-                  f'atender en {f["sla_dias"]} días' + (f' con {f["patron"].split(" · ")[0]}' if f.get("patron") else "")})
+                  + (f'atender en {f["sla_dias"]} días' if f.get("sla_dias") is not None else "corregir en el PR antes del merge")
+                  + (f' con {f["patron"].split(" · ")[0]}' if f.get("patron") else "")})
     return pasos
 
 

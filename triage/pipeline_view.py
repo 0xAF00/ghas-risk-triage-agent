@@ -68,7 +68,8 @@ def build(results: dict, feed: list[dict], audit_where: str, solo_webhook: bool,
         if f.get("mdash"):
             notas["mdash"] = f'{f["mdash"]["veredicto"]} (etapa {f["mdash"]["etapa"]})'
         wh = next((feed_by_ref[r] for r in f["refs"] if r in feed_by_ref), None)
-        notas["salidas"] = (f'Backlog {f["app_id"] or "sin app"} · {f["prioridad"]} · SLA {f["sla_dias"]} d'
+        notas["salidas"] = ((f'Gate de PR · {f["prioridad"]} · corregir antes del merge' if f.get("sla_dias") is None else
+                             f'Backlog {f["app_id"] or "sin app"} · {f["prioridad"]} · SLA {f["sla_dias"]} d')
                             + (f' · auditoría {wh["auditoria_hash"][:12]}…' if wh else " · sin registro de auditoría (no vino por webhook)"))
         omitidos = [STEP_TO_STAGE[s["paso"]] for s in f["steps"] if s["resultado"] == "Omitido" and s["paso"] in STEP_TO_STAGE]
         trazas.append({

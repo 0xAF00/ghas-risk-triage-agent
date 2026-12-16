@@ -180,7 +180,7 @@ def write_outputs(results: dict, out_dir: Path) -> list[Path]:
         for fid in app["hallazgos"]:
             f = by_id[fid]
             lines.append(f'| {f["id"]} | {f["title"]} | {f["cwe"]} | {", ".join(f["repos"])} | {f["prioridad_antes"]} | '
-                         f'**{f["prioridad"]}** | {f["sla_dias"]} d | {f["sustento"]} |')
+                         f'**{f["prioridad"]}** | {(str(f["sla_dias"]) + " d") if f["sla_dias"] is not None else "gate PR"} | {f["sustento"]} |')
         lines.append("")
     if results["palanca"]:
         lines += ["## Acciones de mayor palanca", ""]

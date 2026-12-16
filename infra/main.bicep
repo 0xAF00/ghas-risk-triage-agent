@@ -59,6 +59,9 @@ param openaiAccountName string = ''
 @description('Deployment del modelo que redacta el sustento (p. ej. triage-gpt-5-4-mini).')
 param openaiDeployment string = ''
 
+@description('Endpoint de un recurso de Foundry en OTRA suscripción del mismo tenant (p. ej. la de pago por uso). Si se usa, el rol OpenAI User se asigna fuera de este despliegue (el pipeline no tiene acceso a esa suscripción). Vacío = recurso local openaiAccountName.')
+param openaiEndpoint string = ''
+
 @description('App de Entra (SPA, sin secreto) para la integración delegada con Microsoft Perception. Vacío = apagada.')
 param perceptionClientId string = ''
 
@@ -231,13 +234,17 @@ resource runtimeSecReader 'Microsoft.Authorization/roleAssignments@2022-04-01' =
 }
 
 // Capa de IA: la identidad del agente solo puede invocar modelos de este recurso (sin claves, sin administrar).
-var iaActiva = !empty(openaiAccountName) && !empty(openaiDeployment)
+// Con endpoint externo (otra suscripción) el rol se asigna aparte y aquí solo se configura la app.
+var iaExterna = !empty(openaiEndpoint) && !empty(openaiDeployment)
+var iaLocal = !iaExterna && !empty(openaiAccountName) && !empty(openaiDeployment)
+var iaActiva = iaExterna || iaLocal
+var iaEndpoint = iaExterna ? openaiEndpoint : (iaLocal ? 'https://${openaiAccountName}.cognitiveservices.azure.com/' : '')
 
-resource openai 'Microsoft.CognitiveServices/accounts@2024-10-01' existing = if (iaActiva) {
+resource openai 'Microsoft.CognitiveServices/accounts@2024-10-01' existing = if (iaLocal) {
   name: openaiAccountName
 }
 
-resource openaiUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (iaActiva) {
+resource openaiUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (iaLocal) {
   name: guid(resourceGroup().id, openaiAccountName, uami.id, roles.openaiUser)
   scope: openai
   properties: {
@@ -313,7 +320,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
             { name: 'AZURE_RUNTIME_SIGNALS', value: azureRuntimeSignals }
             { name: 'AZURE_SUBSCRIPTION_ID', value: subscription().subscriptionId }
             { name: 'INTEL_LIVE', value: '1' }
-            { name: 'AZURE_OPENAI_ENDPOINT', value: iaActiva ? 'https://${openaiAccountName}.cognitiveservices.azure.com/' : '' }
+            { name: 'AZURE_OPENAI_ENDPOINT', value: iaEndpoint }
             { name: 'AZURE_OPENAI_DEPLOYMENT', value: iaActiva ? openaiDeployment : '' }
             { name: 'LLM_MAX_LLAMADAS_DIA', value: '300' }
             { name: 'PERCEPTION_CLIENT_ID', value: perceptionClientId }

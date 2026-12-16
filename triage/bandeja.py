@@ -63,6 +63,9 @@ def _plazo(f: dict, feed_ref: dict, kb_hoy) -> dict:
     fechas = [d for r in f["refs"] if (d := _fecha((feed_ref.get(r) or {}).get("recibido")))]
     fechas += [d for p in previas if (d := _fecha(p["recibido"]))]
     detectado = min(fechas) if fechas else (_fecha(kb_hoy) or _hoy())
+    if f.get("sla_dias") is None:  # carril PR: se corrige antes del merge, no corre SLA
+        return {"detectado": str(detectado), "vence": None, "dias": None, "estado": "gate",
+                "continua_de": [p["ref"] for p in previas], "prs": f.get("prs") or []}
     vence = detectado + timedelta(days=f["sla_dias"])
     dias = (vence - _hoy()).days
     estado = "vencido" if dias < 0 else "por_vencer" if dias <= 7 else "en_plazo"
@@ -78,19 +81,22 @@ def lista(results: dict, feed: list[dict], solo: bool) -> dict:
     fr = _por_ref(feed)
     refs_webhook = set(fr)
     kb_hoy = results["meta"].get("fecha_corte")
-    items = []
+    items, gate = [], []
     for f in results["hallazgos"]:
         if not _visible(f, refs_webhook, solo):
             continue
         loc = f["locations"][0]
-        items.append({
+        destino = gate if f.get("carril") == "pr" else items
+        destino.append({
             "id": f["id"], "prioridad": f["prioridad"], "antes": f["prioridad_antes"], "cambio": f["cambio"],
             "titulo": f["title"], "app": f.get("app_id") or "Sin app", "tipo": TIPO.get(f["kind"], f["kind"]),
             "herramientas": f["sources"], "repo": loc["repo"],
             "archivo": f'{loc["file"]}' + (f':{loc["line"]}' if loc.get("line") else ""),
             "plazo": _plazo(f, fr, kb_hoy), "regla": f.get("piso") or f.get("regla_fija") or f.get("regla_rebaja"),
+            "validacion_pendiente": f.get("validacion_pendiente"), "gate": f.get("gate"),
         })
     items.sort(key=lambda i: (PRIO.index(i["prioridad"]), i["plazo"]["dias"], i["id"]))
+    gate.sort(key=lambda i: (PRIO.index(i["prioridad"]), i["id"]))
     cerradas = [{"ref": x["alerta"]["ref"], "titulo": x["alerta"].get("title"), "estado": x.get("estado"),
                  "prioridad": x.get("prioridad"), "cierre": x.get("cierre"), "url": x["alerta"].get("html_url")}
                 for x in feed if x.get("estado", "abierta") != "abierta"]
@@ -100,10 +106,12 @@ def lista(results: dict, feed: list[dict], solo: bool) -> dict:
                     "vencidos": sum(1 for i in items if i["plazo"]["estado"] == "vencido"),
                     "por_vencer": sum(1 for i in items if i["plazo"]["estado"] == "por_vencer"),
                     "corregidas": sum(1 for c in cerradas if c["estado"] == "corregida"),
-                    "descartadas": sum(1 for c in cerradas if c["estado"] == "descartada")},
+                    "descartadas": sum(1 for c in cerradas if c["estado"] == "descartada"),
+                    "gate_pr": len(gate),
+                    "validaciones_pendientes": sum(1 for i in items if i.get("validacion_pendiente"))},
         "filtros": {"apps": sorted({i["app"] for i in items}), "tipos": sorted({i["tipo"] for i in items}),
                     "herramientas": sorted({h for i in items for h in i["herramientas"]}, key=str.lower)},
-        "items": items, "cerradas": cerradas,
+        "items": items, "gate": gate, "cerradas": cerradas,
     }
 
 
@@ -118,7 +126,8 @@ def detalle(results: dict, feed: list[dict], hallazgo_id: str) -> dict | None:
     az = f.get("azure") or {}
     return {
         "id": f["id"], "titulo": f["title"], "prioridad": f["prioridad"], "antes": f["prioridad_antes"],
-        "sla_dias": f["sla_dias"], "plazo": _plazo(f, fr, results["meta"].get("fecha_corte")),
+        "sla_dias": f["sla_dias"], "carril": f.get("carril", "produccion"), "gate": f.get("gate"),
+        "validacion_pendiente": f.get("validacion_pendiente"), "plazo": _plazo(f, fr, results["meta"].get("fecha_corte")),
         "que_es": {"tipo": TIPO.get(f["kind"], f["kind"]), "cwe": f["cwe"], "regla": f["rule"],
                    "severidad": f["severity"], "cve": f.get("cve"), "paquete": f.get("package"),
                    "app": f.get("app_id"), "app_nombre": f.get("app_nombre"), "tier": f.get("tier"),
@@ -128,7 +137,8 @@ def detalle(results: dict, feed: list[dict], hallazgo_id: str) -> dict | None:
                     "regla": f.get("piso") or f.get("regla_fija") or f.get("regla_rebaja"),
                     "regla_detalle": f.get("regla_rebaja_detalle"), "sustento": f.get("sustento")},
         "evidencia": {
-            "controles": [{k: c.get(k) for k in ("control", "elegible", "evidencia", "motivo")} for c in f.get("creditos") or []],
+            "controles": [{k: c.get(k) for k in ("control", "elegible", "evidencia", "motivo", "suspendido", "validacion")}
+                          for c in f.get("creditos") or []],
             "debate": f.get("debate") or [],
             "amenazas": [{"id": t["id"], "titulo": t.get("titulo")} for t in f.get("amenazas") or []],
             "amenaza": {"kev": f.get("kev"), "epss": f.get("epss"), "fuente": f.get("intel_fuente")},

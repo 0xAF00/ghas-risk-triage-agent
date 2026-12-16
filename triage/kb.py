@@ -38,6 +38,16 @@ def _controls_dates(controls: list[dict]) -> None:
             app_state["verificado"] = _as_date(app_state.get("verificado"))
 
 
+def _validaciones(path: Path) -> list[dict]:
+    """Pruebas específicas por hallazgo (purple, MDASH real) que habilitan el crédito de un control."""
+    if not path.exists():
+        return []
+    out = []
+    for v in _yaml(path).get("validaciones") or []:
+        out.append({**v, "fecha": _as_date(v.get("fecha")), "vence": _as_date(v.get("vence"))})
+    return out
+
+
 def load_kb_pack(pack_dir: str | Path) -> dict:
     """Paquete de casos (apps, controles, alertas e inteligencia) que se suma al KB solo en memoria."""
     d = Path(pack_dir)
@@ -79,6 +89,7 @@ def load_kb(data_dir: str | Path) -> dict:
         "reglas_externas": _yaml(d / "kb" / "reglas_externas.yaml") if (d / "kb" / "reglas_externas.yaml").exists() else {},
         "ssvc": _yaml(d / "kb" / "ssvc.yaml") if (d / "kb" / "ssvc.yaml").exists() else None,
         "impacto": _yaml(d / "kb" / "impacto.yaml")["supuestos"] if (d / "kb" / "impacto.yaml").exists() else None,
+        "validaciones": _validaciones(d / "kb" / "validaciones.yaml"),
     }
     intel.overlay(kb)
     return kb

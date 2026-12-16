@@ -21,6 +21,28 @@ def _n(p: str) -> int:
 
 
 # ---------------------------------------------------------------- 1. Normalizar
+# Fuente principal de un hallazgo con varias alertas: la alerta del sistema de registro (GHAS) con más evidencia
+# (flujo de datos > patrón). MDASH no es principal: su veredicto entra como validación adjunta. Orden configurable
+# en reglas_externas.yaml (confianza_fuentes).
+CONFIANZA_DEFECTO = ["CodeQL", "Secret scanning", "Dependabot", "Trivy", "Checkov", "Bandit", "MDASH"]
+
+
+def _principal(f: dict, kb: dict) -> None:
+    """El id, el título y la regla del hallazgo salen de la fuente de mayor confianza (no del orden alfabético
+    de las referencias). Además fija el carril: producción si alguna alerta está en la rama principal; si todas
+    viven solo en pull requests, carril "pr" (gate del merge)."""
+    orden = (kb.get("reglas_externas") or {}).get("confianza_fuentes") or CONFIANZA_DEFECTO
+    rango = {n.lower(): i for i, n in enumerate(orden)}
+    locs = sorted(f["locations"], key=lambda l: (rango.get(str(l["source"]).lower(), len(rango)), l["ref"]))
+    p = locs[0]
+    if p["ref"] != f["id"]:
+        f["normalizacion"].append(f'Evidencia principal: {p["ref"]} ({p["source"]}), la fuente de mayor confianza')
+    f["locations"] = locs
+    f["id"], f["title"], f["rule"] = p["ref"], p.get("title") or f["title"], p.get("rule") or f["rule"]
+    f["sources"] = list(dict.fromkeys(l["source"] for l in locs))
+    prs = sorted({l["pr"] for l in locs if l.get("pr")})
+    f["carril"] = "produccion" if any(l.get("carril", "produccion") == "produccion" for l in locs) else "pr"
+    f["prs"] = prs
 def normalize(alerts: list[dict], kb: dict) -> list[dict]:
     """Elimina duplicados entre buscadores y agrupa la misma causa raíz en varios repos de una app."""
     alerts = sorted(alerts, key=lambda a: a["ref"])
@@ -32,7 +54,9 @@ def normalize(alerts: list[dict], kb: dict) -> list[dict]:
             f["sources"].append(a["source"])
         if a["repo"] not in f["repos"]:
             f["repos"].append(a["repo"])
-        f["locations"].append({"repo": a["repo"], "file": a["file"], "line": a["line"], "source": a["source"], "ref": a["ref"]})
+        f["locations"].append({"repo": a["repo"], "file": a["file"], "line": a["line"], "source": a["source"], "ref": a["ref"],
+                               "carril": a.get("carril") or "produccion", "rama": a.get("rama"), "pr": a.get("pr"),
+                               "title": a["title"], "rule": a["rule"]})
         f["validaciones"].append(a.get("validacion"))
         if SEV_ORDER[a["severity"]] > SEV_ORDER[f["severity"]]:
             f["severity"] = a["severity"]
@@ -73,12 +97,15 @@ def normalize(alerts: list[dict], kb: dict) -> list[dict]:
             "kind": a["kind"], "rule": a["rule"], "cwe": a["cwe"], "severity": a["severity"], "title": a["title"],
             "cve": a.get("cve"), "scope": a.get("scope"), "package": a.get("package"),
             "validity": a.get("validity"), "secret_type": a.get("secret_type"), "epss_payload": a.get("epss"),
-            "locations": [{"repo": a["repo"], "file": a["file"], "line": a["line"], "source": a["source"], "ref": a["ref"]}],
+            "locations": [{"repo": a["repo"], "file": a["file"], "line": a["line"], "source": a["source"], "ref": a["ref"],
+                           "carril": a.get("carril") or "produccion", "rama": a.get("rama"), "pr": a.get("pr"),
+                           "title": a["title"], "rule": a["rule"]}],
             "normalizacion": [],
             "validaciones": [a.get("validacion")],
             "steps": [],
         })
     for f in findings:
+        _principal(f, kb)
         detalle = "; ".join(f["normalizacion"]) or "Hallazgo único, formato SARIF canónico"
         md = apply_mdash(f)
         if md:
@@ -293,6 +320,9 @@ def process(findings: list[dict], kb: dict) -> list[dict]:
                 elegibles = []
                 f["steps"].append({"paso": "Debatir", "resultado": "Omitido", "detalle": "No hay control candidato: no se debate."})
             credito = min(max((c["niveles"] for c in elegibles), default=0), pol["credito"]["tope_total_niveles"])
+            if credito:
+                credito = planificar(f, base_p, elegibles, kb, credito)
+                elegibles = [c for c in elegibles if not c.get("suspendido")]
             regla, regla_txt = check_rebaja(f, kb)
             f["regla_rebaja"] = regla["id"] if regla else None
             f["regla_rebaja_detalle"] = regla_txt or None
@@ -310,10 +340,69 @@ def process(findings: list[dict], kb: dict) -> list[dict]:
             f["prioridad_sin_credito"] = base_p
 
         f["sla_dias"] = pol["sla_dias"][f["prioridad"]]
+        if f.get("carril") == "pr":
+            # Carril PR: el hallazgo solo existe en un pull request. Se corrige antes del merge (gate); no entra
+            # al backlog ni corre SLA. Si llega a la rama principal, GitHub avisa y pasa a producción con SLA.
+            gate = (pol.get("carril_pr") or {})
+            f["sla_dias"] = None
+            f["gate"] = {"accion": gate.get("accion", "Corregir en el PR antes del merge"),
+                         "bloquea_merge": f["prioridad"] in gate.get("bloquea_desde", ["P1", "P2"]),
+                         "prs": f.get("prs") or []}
+            f["steps"].append({"paso": "Carril", "resultado": "Gate de PR",
+                               "detalle": "Solo existe en " + (", ".join(f'PR #{n}' for n in f["gate"]["prs"]) or "una rama sin integrar")
+                               + f'; {f["gate"]["accion"]}' + (" (bloquea el merge)" if f["gate"]["bloquea_merge"] else " (no bloquea)")
+                               + "; sin SLA ni ticket de backlog."})
         f["cambio"] = _n(f["prioridad_antes"]) - _n(f["prioridad"])  # >0 sube, <0 baja
         f["sustento"] = build_rationale(f)
     ssvc.apply_all(findings, kb)
     return findings
+
+
+def _validacion(f: dict, control: str, kb: dict) -> dict | None:
+    """Prueba real y vigente de que el control frena ESTE hallazgo (no solo la familia de ataques)."""
+    hoy = kb.get("today")
+    archivos = {l["file"] for l in f["locations"]}
+    for v in kb.get("validaciones") or []:
+        if v.get("simulado") or v.get("control") != control or v.get("repo") not in f["repos"]:
+            continue
+        if v.get("regla") not in (f["rule"], f["cwe"]) or (v.get("archivo") and v["archivo"] not in archivos):
+            continue
+        if v.get("vence") and hoy and v["vence"] < hoy:
+            continue
+        return v
+    return None
+
+
+def planificar(f: dict, base_p: str, elegibles: list[dict], kb: dict, credito: int) -> int:
+    """Planificador: el crédito de un control que bajaría a un candidato de prioridad alta se acepta solo con
+    una validación específica del hallazgo (prueba purple o MDASH real). Sin ella, la prioridad no baja y se
+    pide la validación al especialista: la evidencia que puede cambiar la decisión es la que se va a buscar."""
+    plan = kb["policies"].get("planificador") or {}
+    if base_p not in plan.get("validar_credito_desde", []):
+        return credito
+    c = elegibles[0]
+    v = _validacion(f, c["control"], kb)
+    if v and v.get("resultado") == "bloqueado":
+        f["steps"].append({"paso": "Planificar", "resultado": "Crédito validado",
+                           "detalle": f'{c["control"]} frena este hallazgo: {v.get("fuente")} {v.get("prueba", "")} ({v.get("fecha")}).'})
+        c["validacion"] = {k: str(v.get(k)) for k in ("fuente", "prueba", "fecha", "vence")}
+        return credito
+    especialistas = (plan.get("especialistas") or {}).get(f["kind"]) or ["purple"]
+    for x in elegibles:
+        x["suspendido"] = True
+    if v:  # hubo prueba y el control no lo frenó
+        motivo = f'{c["control"]} no frenó este hallazgo en {v.get("fuente")} ({v.get("fecha")})'
+        f["validacion_pendiente"] = None
+    else:
+        motivo = (f'{c["control"]} tiene evidencia para la familia {f["cwe"]}, pero no para esta variante '
+                  f'({f["rule"]} en {f["locations"][0]["file"]})')
+        f["validacion_pendiente"] = {"control": c["control"], "especialistas": especialistas,
+                                     "pregunta": f'¿{c["control"]} frena este hallazgo en su ruta?',
+                                     "efecto": f'si se valida, baja de {base_p} a {_p(_n(base_p) + credito)}'}
+    f["steps"].append({"paso": "Planificar", "resultado": "Crédito en espera" if not v else "Crédito rechazado",
+                       "detalle": motivo + f'; queda {base_p}'
+                       + (f'; se pide validación a {" o ".join(especialistas)}' if not v else "") + "."})
+    return 0
 
 
 def build_rationale(f: dict) -> str:
@@ -324,11 +413,17 @@ def build_rationale(f: dict) -> str:
         parts.append(f'Regla fija {f["regla_fija"]}.')
     else:
         parts.append(f'Contexto: {f["app_id"] or "repo sin onboarding"}, exposición {f["exposicion"]}, tier {f["tier"]}.')
-        eleg = [c for c in f["creditos"] if c["elegible"]]
+        eleg = [c for c in f["creditos"] if c["elegible"] and not c.get("suspendido")]
+        susp = [c for c in f["creditos"] if c.get("suspendido")]
         neg = [c for c in f["creditos"] if not c["elegible"]]
         if eleg:
             c = eleg[0]
             parts.append(f'Crédito por {c["control"]}: evidencia {c["evidencia"]}.')
+        if susp:
+            vp = f.get("validacion_pendiente")
+            parts.append(f'Crédito por {susp[0]["control"]} en espera: falta validar que frena esta variante'
+                         + (f' ({" o ".join(vp["especialistas"])})' if vp else "") + '; la prioridad no baja.'
+                         if vp else f'Sin crédito por {susp[0]["control"]}: la validación específica mostró que no frena este hallazgo.')
         for c in neg:
             parts.append(f'Sin crédito por {c["control"]}: {c["motivo"].rstrip(".")}.')
         if not f["creditos"] and f["app_id"]:
@@ -346,4 +441,7 @@ def build_rationale(f: dict) -> str:
         parts.append("MDASH lo considera no alcanzable: revisión de AppSec antes de cerrarlo; la prioridad se mantiene.")
     if f.get("drift"):
         parts.append("Drift detectado por Perception: actualizar el onboarding de la app.")
+    if f.get("carril") == "pr":
+        prs = ", ".join(f"#{n}" for n in f.get("prs") or [])
+        parts.append(f'Carril PR{(" " + prs) if prs else ""}: corregir antes del merge; sin SLA de backlog.')
     return " ".join(parts)

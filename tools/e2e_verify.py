@@ -25,7 +25,7 @@ REPO = "ghas-triage-lab"
 
 # Lo que el agente debe decidir para APP-LAB (tier 1, internet, WAF anti-SQLi probado en su ruta).
 ESPERADO_CODIGO = {
-    "CWE-89": ("P2", "Crédito por CB-WAF-SQLI-01"),     # high → P1, baja un nivel por el WAF con evidencia
+    "CWE-89": ("P1", "en espera"),                       # high → P1; el crédito del WAF espera validación específica (pol v3)
     "CWE-78": ("P1", None),                              # sin control que lo mitigue
     "CWE-918": ("P1", None),
     "CWE-22": ("P1", None),

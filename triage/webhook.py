@@ -119,6 +119,27 @@ def _trivy_titulo(rid: str, msg: str, desc: str = "") -> str:
     return _clean(f'{rid}: {(m.group(1) if m else desc or msg).strip()}', 200)
 
 
+PR_REF = re.compile(r"^refs/pull/(\d+)/(merge|head)$")
+
+
+def _carril(ref, payload: dict) -> dict:
+    """En qué carril vive una alerta de code scanning, según la rama de su instancia más reciente.
+
+    - "pr": solo existe en un pull request (refs/pull/N/...) o en una rama que no es la principal. Va al gate:
+      se corrige en el PR antes del merge; no entra al backlog ni corre SLA.
+    - "produccion": está en la rama principal (o no sabemos la rama: conservador). Entra al backlog con SLA.
+    Cuando la alerta llega a la rama principal, GitHub envía appeared_in_branch y la alerta cambia de carril.
+    """
+    ref = str(ref or "")
+    default = str((payload.get("repository") or {}).get("default_branch") or "main")
+    m = PR_REF.match(ref)
+    if m:
+        return {"rama": _clean(ref, 120), "carril": "pr", "pr": int(m.group(1))}
+    if ref.startswith("refs/heads/") and ref != f"refs/heads/{default}":
+        return {"rama": _clean(ref, 120), "carril": "pr", "pr": None}
+    return {"rama": _clean(ref, 120) or None, "carril": "produccion", "pr": None}
+
+
 def _trivy(rule: dict, inst: dict, alert: dict, sev: str, base: dict, repo_gh: str, number, loc: dict) -> dict | None:
     """Trivy mezcla tres tipos en un mismo SARIF. Vulnerabilidades → dependencia (se fusiona con Dependabot por CVE),
     secretos → secreto (validez desconocida); las configuraciones siguen el mapeo de IaC (devuelve None)."""
@@ -193,6 +214,7 @@ def parse_event(event: str, payload: dict, kb: dict) -> dict | None:
         sev = rule.get("security_severity_level") or SEVERITY.get(rule.get("severity"), "medium")
         inst = alert.get("most_recent_instance") or {}
         loc = inst.get("location") or {}
+        base = {**base, **_carril(inst.get("ref"), payload)}
         tool = _clean((alert.get("tool") or {}).get("name"), 60) or "CodeQL"
         if tool.lower() == "trivy":
             t = _trivy(rule, inst, alert, sev, base, repo_gh, number, loc)

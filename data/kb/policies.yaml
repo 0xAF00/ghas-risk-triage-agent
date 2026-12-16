@@ -1,6 +1,6 @@
 # Política de priorización (versionada; NO la aprende el agente)
 schema_version: "0.1"
-version: pol-2026.12-v2       # v2: REGLA-IAC-SIN-DESPLIEGUE (aprobada por J. Rivero, 2026-12-15)
+version: pol-2026.12-v3       # v3: planificador (validar crédito desde P1) y carril PR (J. Rivero, 2026-12-16); v2: REGLA-IAC-SIN-DESPLIEGUE
 fecha_corte: 2026-12-02        # "hoy" para evaluar vencimientos en la demo
 
 puntaje_base:                  # severidad GHAS
@@ -68,3 +68,20 @@ reglas_rebaja:
     revision: >-
       Si el repo se despliega (aparece un recurso con su tag), la regla deja de aplicar sola en la
       siguiente lectura y el hallazgo vuelve a su prioridad sin rebaja.
+
+# Planificador (v3): el crédito de un control que bajaría a un candidato de prioridad alta exige una
+# validación ESPECÍFICA del hallazgo (prueba purple sobre ese endpoint o MDASH real), registrada en
+# data/kb/validaciones.yaml. Sin ella el crédito queda en espera y la prioridad no baja. Una señal
+# simulada nunca valida. Aprobado por J. Rivero (2026-12-16); sustento en docs/decision-planificador.md.
+planificador:
+  validar_credito_desde: [P1]
+  especialistas:                 # a quién se le pide la validación, por tipo de hallazgo
+    code: [purple, MDASH]
+    iac: [purple]
+    dependency: [MDASH]
+
+# Carril PR (v3): un hallazgo que solo existe en un pull request se corrige antes del merge (gate).
+# No entra al backlog ni corre SLA; si llega a la rama principal, pasa a producción con SLA.
+carril_pr:
+  accion: Corregir en el PR antes del merge
+  bloquea_desde: [P1, P2]        # prioridades que deben bloquear el merge (ruleset del repo)

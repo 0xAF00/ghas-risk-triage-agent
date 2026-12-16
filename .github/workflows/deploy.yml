@@ -38,6 +38,9 @@ jobs:
       PREFIX: ghastri
       OPENAI_ACCOUNT: mdash-sandbox-resource   # Foundry del sandbox (claves deshabilitadas; solo Managed Identity)
       OPENAI_DEPLOYMENT: triage-gpt-5-4-mini
+      # Foundry en la suscripción de pago por uso (5c2c7850-…, rg-appsec-ai-paygo): construye historial de pago
+      # para salir del Free Tier de cuota. El rol OpenAI User de la UAMI se asignó ahí aparte (docs/herramientas-reales.md).
+      OPENAI_ENDPOINT: https://triage-paygo-ai-0x.cognitiveservices.azure.com/
       PERCEPTION_CLIENT_ID: 4b63cdce-cdc4-4143-81c9-7b437c4f72a6   # app SPA pública (sin secreto), solo usuarios asignados
       MY_IP: ${{ inputs.my_ip }}
     steps:
@@ -73,14 +76,16 @@ jobs:
             echo "Secreto HMAC nuevo guardado en Key Vault: léelo desde el portal para configurar el webhook." >> "$GITHUB_STEP_SUMMARY"
           fi
           # Capa de IA: solo si el recurso y el deployment existen en el grupo (si no, queda apagada).
-          OAI_ACC=""; OAI_DEP=""
-          if az cognitiveservices account deployment show -g "$RG" -n "$OPENAI_ACCOUNT" --deployment-name "$OPENAI_DEPLOYMENT" -o none 2>/dev/null; then
+          OAI_ACC=""; OAI_DEP=""; OAI_EP=""
+          if [ -n "${OPENAI_ENDPOINT:-}" ]; then
+            OAI_EP="$OPENAI_ENDPOINT"; OAI_DEP="$OPENAI_DEPLOYMENT"   # otra suscripción: el pipeline no la ve
+          elif az cognitiveservices account deployment show -g "$RG" -n "$OPENAI_ACCOUNT" --deployment-name "$OPENAI_DEPLOYMENT" -o none 2>/dev/null; then
             OAI_ACC="$OPENAI_ACCOUNT"; OAI_DEP="$OPENAI_DEPLOYMENT"
           fi
           jq -n --arg loc "$LOCATION" --arg prefix "$PREFIX" --arg ip "$MY_IP" --argjson hooks "$HOOKS" \
-                --argjson worm "$WORM" --arg secret "$SECRET" --arg oacc "$OAI_ACC" --arg odep "$OAI_DEP" --arg pcid "$PERCEPTION_CLIENT_ID" \
+                --argjson worm "$WORM" --arg secret "$SECRET" --arg oacc "$OAI_ACC" --arg odep "$OAI_DEP" --arg oep "$OAI_EP" --arg pcid "$PERCEPTION_CLIENT_ID" \
             '{location:$loc, prefix:$prefix, myIp:$ip, githubHookCidrs:$hooks, configureWorm:$worm, webhookSecret:$secret,
-              openaiAccountName:$oacc, openaiDeployment:$odep, perceptionClientId:$pcid}' \
+              openaiAccountName:$oacc, openaiDeployment:$odep, openaiEndpoint:$oep, perceptionClientId:$pcid}' \
             > "$RUNNER_TEMP/base.json"
 
       - name: 1/3 Infraestructura base

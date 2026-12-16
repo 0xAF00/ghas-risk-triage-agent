@@ -71,10 +71,19 @@ Fuentes: Microsoft Learn, "Codename MDASH" (overview, FAQ, Defender CLI, CI/CD) 
 ## Capa de IA (no determinista) — activa desde 2026-12-15
 
 - **Modelo:** `gpt-5.4-mini` versión 2026-03-17, deployment `triage-gpt-5-4-mini`, SKU Data Zone Standard (EE. UU.),
-  50K TPM, en `mdash-sandbox-resource` (East US 2). La suscripción sigue en el nivel gratuito de cuota; este modelo
-  en Data Zone sí tenía cupo. MDASH sigue bloqueado (requiere gpt-5.4, gpt-5.3-codex y gpt-5.4-mini en Global Standard).
-- **Acceso:** solo la Managed Identity del agente, con el rol Cognitive Services OpenAI User sobre ese recurso
-  (definido en `infra/main.bicep`). Las claves locales del recurso están deshabilitadas (`disableLocalAuth=true`).
+  50K TPM.
+- **Dónde (desde 2026-12-16):** recurso `triage-paygo-ai-0x` (AIServices, East US 2), grupo `rg-appsec-ai-paygo`, en la
+  suscripción de **pago por uso** 5c2c7850-…. Motivo: ambas suscripciones están en el nivel de cuota **Free Tier**
+  (consultado con `GET /subscriptions/{id}/providers/Microsoft.CognitiveServices/quotaTiers`), y en ese nivel Microsoft
+  rechaza en automático todo pedido de aumento (6 pedidos rechazados el 16/12 con el texto genérico de "región sin
+  capacidad"). La subida de nivel es automática según uso e historial de pagos; la suscripción patrocinada 303b5f3b-…
+  no construye ese historial. El recurso anterior (`mdash-sandbox-resource`) queda como respaldo: para volver, vaciar
+  `OPENAI_ENDPOINT` en `.github/workflows/deploy.yml`.
+- **MDASH sigue bloqueado:** exige gpt-5.4, gpt-5.3-codex y gpt-5.4-mini con **mínimo 1.000.000 TPM cada uno** (cualquier
+  tipo salvo Batch/Developer) y aprobación del preview ampliado. Vía realista: el contacto de cuenta de Microsoft.
+- **Acceso:** solo la Managed Identity del agente, con el rol Cognitive Services OpenAI User sobre ese recurso. Como el
+  recurso está en otra suscripción, el rol se asignó con la cuenta Owner de esa suscripción (no lo hace el pipeline,
+  que solo ve la suscripción del agente). Las claves locales del recurso están deshabilitadas (`disableLocalAuth=true`).
 - **Qué hace:** redacta el sustento de P1 y P2 y propone hasta 3 hipótesis para el purple team, con hechos del motor
   (sin código del repo). Si el texto menciona otra prioridad, se descarta. Cada redacción queda en la auditoría
   (hash de entrada y de salida).

@@ -37,6 +37,8 @@ def build(results: dict, feed: list[dict], audit_records: list[dict], solo_webho
     # ---------------------------------------------------------------- SLA (abiertos: el MVP no recibe cierres)
     sla = []
     for f in fs:
+        if f.get("sla_dias") is None:  # carril PR: gate del merge, fuera del SLA del backlog
+            continue
         recibidos = [_fecha(feed_by_ref[r].get("recibido")) for r in f["refs"] if r in feed_by_ref]
         detectado = min([d for d in recibidos if d] or [corte])
         vence = detectado + timedelta(days=f["sla_dias"])
