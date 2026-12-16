@@ -59,6 +59,9 @@ param openaiAccountName string = ''
 @description('Deployment del modelo que redacta el sustento (p. ej. triage-gpt-5-4-mini).')
 param openaiDeployment string = ''
 
+@description('App de Entra (SPA, sin secreto) para la integración delegada con Microsoft Perception. Vacío = apagada.')
+param perceptionClientId string = ''
+
 param tags object = {
   proyecto: 'ghas-triage-mvp'
   datos: 'ficticios'
@@ -313,6 +316,8 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
             { name: 'AZURE_OPENAI_ENDPOINT', value: iaActiva ? 'https://${openaiAccountName}.cognitiveservices.azure.com/' : '' }
             { name: 'AZURE_OPENAI_DEPLOYMENT', value: iaActiva ? openaiDeployment : '' }
             { name: 'LLM_MAX_LLAMADAS_DIA', value: '300' }
+            { name: 'PERCEPTION_CLIENT_ID', value: perceptionClientId }
+            { name: 'PERCEPTION_TENANT_ID', value: empty(perceptionClientId) ? '' : tenant().tenantId }
           ]
           probes: [
             { type: 'Liveness', httpGet: { path: '/healthz', port: 8000 }, periodSeconds: 30 }

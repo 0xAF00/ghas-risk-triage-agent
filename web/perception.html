@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Microsoft Perception — integración real</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#f3f5f9,#070f26);--panel:light-dark(#fff,#0f1d42);--ink:light-dark(#0b1532,#e8edf7);--mute:light-dark(#56627a,#9aa7c2);
+ --line:light-dark(#dde3ee,#22325c);--band:light-dark(#0b1f4b,#0a1838);--up:#e0115f;--good:light-dark(#006c10,#53c556);--crit:#dc3c3d;--warn:light-dark(#8a5a00,#fbb315)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif}
+h1,h2{font-family:"Red Hat Display",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.15;margin:0}
+.band{padding:clamp(16px,2.4vw,32px) max(4vw,16px)}.wrap{max-width:1100px;margin:0 auto}
+.hero{background:var(--band);color:#fff}.hero p{color:#c8d3ec;margin:6px 0 0;max-width:80ch}.hero a{color:#fff}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin-bottom:16px}
+.n{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--band);color:#fff;font:700 13px "Red Hat Display",sans-serif;margin-right:8px}
+h2{font-size:19px;display:flex;align-items:center;margin-bottom:8px}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--up);color:#fff;border:0;border-radius:8px;padding:9px 16px;cursor:pointer;min-height:40px}
+button.sec{background:none;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.45;cursor:not-allowed}
+select,input{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.mute{color:var(--mute);font-size:14px}
+.ok{color:var(--good);font-weight:600}.err{color:var(--crit);font-weight:600}.run{color:var(--warn);font-weight:600}
+pre{white-space:pre-wrap;word-break:break-word;font-size:13px;background:var(--bg);padding:12px;border-radius:8px;max-height:420px;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left;vertical-align:top}th{color:var(--mute);font-weight:600}
+:focus-visible{outline:3px solid var(--up);outline-offset:2px}
+.note{border-left:3px solid var(--up);padding-left:10px;font-size:14px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header class="band hero"><div class="wrap">
+ <h1>Microsoft Perception · integración real</h1>
+ <p>Perception solo acepta acceso delegado: inicias sesión con tu cuenta de trabajo y tu navegador llama a Microsoft Graph. El agente solo recibe el resultado y lo guarda en la auditoría; nunca ve tu token.</p>
+ <p><a href="bandeja">Bandeja</a> · <a href="resumen">Cómo decide</a></p>
+</div></header>
+<main class="band"><div class="wrap">
+ <section class="panel">
+  <h2><span class="n">1</span>Iniciar sesión</h2>
+  <div class="row"><button id="login" type="button">Iniciar sesión con Entra ID</button><button id="logout" class="sec" type="button" hidden>Cerrar sesión</button><span id="who" class="mute">Sin sesión</span></div>
+ </section>
+ <section class="panel">
+  <h2><span class="n">2</span>Playbook y entrada</h2>
+  <div class="row">
+   <select id="pb" aria-label="Playbook" disabled><option>Inicia sesión para ver los playbooks</option></select>
+   <select id="kind" aria-label="Tipo de entrada" disabled></select>
+   <input id="val" placeholder="ID de alerta o incidente de Defender" aria-label="Valor de la entrada" maxlength="80" disabled>
+   <button id="start" type="button" disabled>Iniciar sesión de Perception</button>
+  </div>
+  <p class="mute" id="pbdesc"></p>
+  <p class="note">Cada sesión tiene costo (pago por uso). Revisa el playbook y la entrada antes de iniciarla.</p>
+ </section>
+ <section class="panel">
+  <h2><span class="n">3</span>Seguimiento</h2>
+  <div class="row"><input id="sid" placeholder="ID de sesión (para cargar una existente)" aria-label="ID de sesión" maxlength="40" disabled><button id="load" class="sec" type="button" disabled>Cargar sesión</button></div>
+  <p id="status" class="mute" aria-live="polite">Sin sesión en curso.</p>
+ </section>
+ <section class="panel">
+  <h2><span class="n">4</span>Resultado</h2>
+  <div id="out" class="mute">Aparecerá cuando la sesión termine.</div>
+ </section>
+ <section class="panel">
+  <h2>Sesiones registradas en la auditoría del agente</h2>
+  <div id="hist" class="mute">Cargando…</div>
+ </section>
+</div></main>
+<script src="vendor/msal-browser.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+let C, app, account, PB = [], ses = null, timer = null;
+
+const token = async () => {
+  const req = {scopes: C.scopes, account};
+  try { return (await app.acquireTokenSilent(req)).accessToken; }
+  catch (e) { await app.acquireTokenRedirect(req); throw e; }
+};
+const g = async (path, opt = {}) => {
+  const r = await fetch(C.graph + path, {...opt, headers: {Authorization: 'Bearer ' + await token(), 'Content-Type': 'application/json', ...(opt.headers || {})}});
+  if (!r.ok) throw new Error(`Graph ${r.status}: ${(await r.text()).slice(0, 300)}`);
+  return r;
+};
+
+const setUser = () => {
+  const on = !!account;
+  $('who').textContent = on ? `Sesión: ${account.username}` : 'Sin sesión';
+  $('login').hidden = on; $('logout').hidden = !on;
+  ['pb', 'kind', 'val', 'start', 'sid', 'load'].forEach(id => $(id).disabled = !on);
+};
+
+const loadPlaybooks = async () => {
+  try {
+    PB = (await (await g('/playbookDefinitions')).json()).value || [];
+    $('pb').innerHTML = PB.map(p => `<option value="${esc(p.id)}">${esc(p.displayName || p.uniqueName)}</option>`).join('') || '<option>No hay playbooks disponibles</option>';
+    onPb();
+  } catch (e) { $('pbdesc').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+};
+const onPb = () => {
+  const p = PB.find(x => x.id === $('pb').value);
+  $('kind').innerHTML = (p && p.acceptedInputTypes || []).map(k => `<option>${esc(k)}</option>`).join('');
+  $('pbdesc').textContent = p ? (p.description || '') : '';
+};
+
+const poll = async () => {
+  clearTimeout(timer);
+  try {
+    const s = await (await g('/sessions/' + encodeURIComponent(ses.id))).json();
+    ses = {...ses, ...s};
+    const cls = s.status === 'succeeded' ? 'ok' : s.status === 'failed' ? 'err' : 'run';
+    $('status').innerHTML = `Sesión <b>${esc(s.id)}</b>: <span class="${cls}">${esc(s.status)}</span>${s.statusDetail ? ' · ' + esc(s.statusDetail) : ''}${s.statusDetail === 'waitingForInput' ? ' — revisa en el portal de Defender, la sesión espera aprobación o datos.' : ''}`;
+    if (s.status === 'succeeded' || s.status === 'failed') return finish();
+    timer = setTimeout(poll, 15000);
+  } catch (e) { $('status').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+};
+
+const finish = async () => {
+  const outs = [];
+  try {
+    const list = (await (await g(`/sessions/${encodeURIComponent(ses.id)}/outputs`)).json()).value || [];
+    for (const o of list.slice(0, 10)) {
+      let name = o.id; try { name = atob(o.id.replace(/-/g, '+').replace(/_/g, '/')); } catch (e) {}
+      const txt = await (await g(`/sessions/${encodeURIComponent(ses.id)}/outputs/${encodeURIComponent(o.id)}/content`)).text();
+      outs.push({id: o.id, name, content: txt.slice(0, 20000)});
+    }
+  } catch (e) { $('out').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  $('out').innerHTML = outs.length ? outs.map(o => `<h3 style="font-size:15px">${esc(o.name)}</h3><pre>${esc(o.content)}</pre>`).join('') : '<span class="mute">La sesión no devolvió salidas.</span>';
+  const p = PB.find(x => x.id === ses.playbookId);
+  const body = {session_id: ses.id, status: ses.status, status_detail: ses.statusDetail, playbook: p ? p.displayName : ses.playbookName || '', playbook_id: ses.playbookId || '',
+    inputs: ses.inputs || [], outputs: outs, usuario: account.username};
+  const r = await fetch('api/perception/sesiones', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const j = await r.json();
+  $('status').insertAdjacentHTML('beforeend', r.ok ? ` · <span class="ok">registrada en la auditoría (${esc(String(j.auditoria_hash).slice(0, 12))}…)</span>` : ` · <span class="err">no se pudo registrar: ${esc(j.detail)}</span>`);
+  hist();
+};
+
+const hist = async () => {
+  const S = (await (await fetch('api/perception/sesiones')).json()).sesiones;
+  $('hist').innerHTML = S.length ? `<table><thead><tr><th>Sesión</th><th>Playbook</th><th>Entrada</th><th>Estado</th><th>Auditoría</th></tr></thead><tbody>${S.map(s => `<tr><td>${esc(s.session_id)}<br><span class="mute">${esc(s.usuario)} · ${esc(String(s.registrado || '').slice(0, 19))}</span></td><td>${esc(s.playbook)}</td><td>${esc((s.inputs || []).map(i => i.kind + ' ' + i.value).join(', '))}</td><td>${esc(s.status)}</td><td>${esc(String(s.auditoria_hash || '').slice(0, 12))}…</td></tr>`).join('')}</tbody></table>` : 'Todavía no hay sesiones registradas.';
+};
+
+$('pb').addEventListener('change', onPb);
+$('login').addEventListener('click', () => app.loginRedirect({scopes: C.scopes}));
+$('logout').addEventListener('click', () => app.logoutRedirect({account}));
+$('start').addEventListener('click', async () => {
+  const pid = $('pb').value, kind = $('kind').value, value = $('val').value.trim();
+  if (!pid || !kind || !/^[\w:.\-]{1,80}$/.test(value)) { $('status').innerHTML = '<span class="err">Elige playbook y escribe un ID válido.</span>'; return; }
+  $('start').disabled = true;
+  try {
+    const r = await g('/sessions', {method: 'POST', body: JSON.stringify({'playbookDefinition@odata.bind': `${C.graph}/playbookDefinitions/${pid}`, inputs: [{kind, value}]})});
+    const s = await r.json();
+    ses = {...s, playbookId: pid, inputs: [{kind, value}]};
+    $('sid').value = s.id; poll();
+  } catch (e) { $('status').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  finally { $('start').disabled = false; }
+});
+$('load').addEventListener('click', () => {
+  const id = $('sid').value.trim();
+  if (!/^[0-9a-fA-F-]{36}$/.test(id)) { $('status').innerHTML = '<span class="err">El ID de sesión debe ser un GUID.</span>'; return; }
+  ses = {id}; poll();
+});
+
+(async () => {
+  C = await (await fetch('api/perception/config')).json();
+  hist();
+  if (!C.activo) { $('who').textContent = 'Integración no configurada (falta PERCEPTION_CLIENT_ID / PERCEPTION_TENANT_ID).'; $('login').disabled = true; return; }
+  app = new msal.PublicClientApplication({auth: {clientId: C.clientId, authority: `https://login.microsoftonline.com/${C.tenantId}`, redirectUri: location.origin + location.pathname},
+    cache: {cacheLocation: 'sessionStorage'}});
+  await app.initialize();
+  const res = await app.handleRedirectPromise();
+  account = (res && res.account) || app.getAllAccounts()[0] || null;
+  setUser();
+  if (account) loadPlaybooks();
+})().catch(e => { $('who').innerHTML = `<span class="err">${esc(e.message)}</span>`; });
+}
+</script>
+</body>
+</html>

@@ -89,6 +89,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:6px}
    <span class="live" id="live" aria-live="polite">Cargando…</span>
    <a href="ejecutivo" class="live">Vista ejecutiva</a>
    <a href="pipeline" class="live">Vista técnica</a>
+   <a href="perception" class="live">Perception</a>
   </div>
   <div class="legend" aria-label="Estados">
    <span><span class="st real">Real</span> corre con datos reales</span>
@@ -152,7 +153,7 @@ const draw = D => {
       `<ul class="list">${I.piezas.map(p => `<li><span><b>${esc(p.nombre)}</b> ${st(p.estado)}<br><span class="hint" style="display:inline">${esc(p.texto)}</span></span></li>`).join('')}</ul>
        <p class="rule">${esc(I.regla)}</p>`),
     step(5, 'Validación en runtime', '¿Lo que dice la arquitectura es lo que corre?', `${T.azure.recursos}<small>recursos observados en Azure</small>`,
-      `<ul class="list">${li(`Azure Resource Graph + Defender for Cloud<br>${st(T.azure.estado)}`, T.azure.visto ? esc(T.azure.visto) : '—')}${li('Recursos expuestos a internet', T.azure.expuestos)}${li(`Microsoft Perception<br>${st(T.perception.estado)}`, `${T.perception.senales} señales`)}${li('Diferencias con la arquitectura (drift)', T.perception.drift)}</ul>
+      `<ul class="list">${li(`Azure Resource Graph + Defender for Cloud<br>${st(T.azure.estado)}`, T.azure.visto ? esc(T.azure.visto) : '—')}${li('Recursos expuestos a internet', T.azure.expuestos)}${li(`Microsoft Perception (real, <a href="perception">sesiones</a>)<br>${st(T.perception.real && T.perception.real.sesiones ? 'real' : 'pendiente')}`, T.perception.real ? `${T.perception.real.completadas} de ${T.perception.real.sesiones}` : '—')}${li(`Señales de exposición por repo<br>${st(T.perception.estado)}`, `${T.perception.senales} señales`)}${li('Diferencias con la arquitectura (drift)', T.perception.drift)}</ul>
        <p class="rule">Si el runtime contradice la arquitectura, gana el peor caso.</p>`),
   ].join('');
 

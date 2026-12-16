@@ -23,6 +23,11 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
   `mdash-sandbox-resource`, solo Managed Identity (claves deshabilitadas). Redacta el sustento de P1/P2 y propone
   hipótesis; no decide. Caché por hallazgo, tope `LLM_MAX_LLAMADAS_DIA`, auditoría por redacción. Endpoints
   `POST /api/item/{id}/ia` y `/api/ia`. Presupuesto de la suscripción: US$ 100/mes con avisos (50/80/100 %).
+- `triage/perception.py` + `web/perception.html` Microsoft Perception **real** (Graph beta, delegado): la API no admite
+  app-only, así que el analista inicia sesión (MSAL 4.30.0 propio en `web/vendor/`, SPA con PKCE, sin secreto; app de Entra
+  `ghas-triage-agent-perception`, solo usuarios asignados) y su navegador llama a Graph. El backend solo audita el resultado
+  (`POST /api/perception/sesiones`), nunca ve el token. Facturación: suscripción de pago por uso 5c2c7850-… con presupuesto
+  de US$ 100. Las señales de exposición por repo de Perception siguen simuladas.
 - `data/kb/reglas_externas.yaml` mapeo de Bandit e IaC (Checkov, Trivy) a CWE: es gobierno, igual que `policies.yaml`.
 - `triage/webhook.py` (eventos GHAS firmados → alertas; `parse_close`: corregida/descartada/reabierta, auditadas y
   respetadas al reconstruir el feed; la cola solo prioriza alertas abiertas), `triage/audit.py` (auditoría encadenada, local o Blob WORM), `triage/workitem.py` (vista previa ADO).
@@ -36,7 +41,7 @@ que ningún control rebaja. **Todos los datos son ficticios (Contoso Bank). No c
 ```bash
 pip install -r requirements.txt
 pip install -r requirements-dev.txt
-python -m pytest -q tests                         # deben pasar 56
+python -m pytest -q tests                         # deben pasar 60
 uvicorn app.main:app --reload --port 8000         # local: http://localhost:8000
 python -m triage run && python -m triage demo     # salidas estáticas en out/
 ```
@@ -63,7 +68,8 @@ reportar la política que bloquea y proponer alternativas (otra suscripción de 
   Cada cambio aprobado deja su registro con sustento en `docs/decision-*.md` (ej. `docs/decision-regla-iac.md`).
 - Una señal simulada (MDASH, Perception) nunca sirve de evidencia para una regla de gobierno, ni a favor ni en contra.
 - No commitear secretos, `.env` ni salidas de `out/`.
-- MDASH y Perception siguen simulados hasta tener un tenant con Defender XDR (ver `docs/herramientas-reales.md`).
+- MDASH y las señales de exposición por repo de Perception siguen simuladas (ver `docs/herramientas-reales.md`); las
+  sesiones de Perception son reales. No lanzar sesiones de Perception (tienen costo) sin pedirlo el usuario.
   Mantener sus contratos (SARIF con propiedad `mdash`; señales por repo) para que la integración real los reemplace.
 - Lectura real de Azure: solo Resource Graph y Defender for Cloud, solo lectura y solo el grupo del sandbox.
   No activar planes pagos de Defender (CSPM, trials) sin pedirlo el usuario.

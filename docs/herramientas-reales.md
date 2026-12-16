@@ -80,3 +80,20 @@ Fuentes: Microsoft Learn, "Codename MDASH" (overview, FAQ, Defender CLI, CI/CD) 
   (hash de entrada y de salida).
 - **Gasto:** caché por hallazgo y estado, tope diario de 300 llamadas y presupuesto de la suscripción de US$ 100/mes
   con avisos por correo al 50 % y 80 % del gasto real y al 100 % del gasto proyectado. El presupuesto avisa; no corta.
+
+
+## Microsoft Perception — activo desde 2026-12-16
+
+- **Facturación:** Perception exige una cuenta de facturación que admita pago por uso y que el usuario sea **Propietario**
+  de la suscripción. Se creó la suscripción de pago por uso `5c2c7850-d415-4d0f-b361-305b8cd6f7d6` (dueño: Admin) con
+  presupuesto de US$ 100/mes y avisos al 50 %, 80 % y 100 %. Configuración "perceptionpayasyougo", East US, grupo `azure-signup-rg`.
+- **Agentes:** solo Triage y Threat Intelligence (los demás quedaron sin configurar para no generar costos).
+  RBAC unificado activo en Endpoint, Defender for Cloud, Exposure Management y Email & collaboration.
+- **Alerta de prueba:** se desactivó la regla integrada "Auto-Resolve - Email reported by user as malware or phish"
+  (el agente de Triage no recibe alertas autorresueltas). La alerta sale de un correo externo reportado como phishing.
+- **Integración:** la API de Perception en Graph (beta) solo admite permisos delegados (`Perception.Read.All`,
+  `Perception.Manage.All`); app-only no está soportado. Por eso `/perception` inicia sesión con el analista (MSAL, PKCE,
+  sin secreto) y su navegador llama a Graph; el agente audita el resultado sin recibir el token. Límite del MVP: el
+  backend no verifica lo que reporta el navegador (en producción: On-Behalf-Of desde el backend).
+- **Costos de referencia (estimador del portal):** alerta triada US$ 0,33–0,44; investigación US$ 2,69–18,82; reporte de
+  inteligencia US$ 3,89–6,80; reportes de postura, detección o reconocimiento desde US$ 55.

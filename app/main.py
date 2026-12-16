@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from triage import azure_runtime, intel
@@ -21,7 +21,7 @@ from triage.audit import AuditLog, decision_record
 from triage.ingest import parse_sarif_doc
 from triage.kb import load_kb
 from triage.resumen import build as build_resumen
-from triage import bandeja, llm
+from triage import bandeja, llm, perception
 from triage.pipeline_view import build as build_pipeline
 from triage.webhook import DeliveryCache, WebhookError, parse_close, parse_event, verify_signature, reclasificar
 from triage.workitem import ado_patch
@@ -33,6 +33,8 @@ PIPELINE_PAGE = (ROOT / "web" / "pipeline.html").read_text(encoding="utf-8")
 EXEC_PAGE = (ROOT / "web" / "ejecutivo.html").read_text(encoding="utf-8")
 RESUMEN_PAGE = (ROOT / "web" / "resumen.html").read_text(encoding="utf-8")
 BANDEJA_PAGE = (ROOT / "web" / "bandeja.html").read_text(encoding="utf-8")
+PERCEPTION_PAGE = (ROOT / "web" / "perception.html").read_text(encoding="utf-8")
+MSAL_JS = (ROOT / "web" / "vendor" / "msal-browser-4.30.0.min.js").read_text(encoding="utf-8")
 MAX_UPLOAD = 1_000_000
 
 app = FastAPI(title="Agente de priorización GHAS — MVP", docs_url="/api/docs", redoc_url=None)
@@ -80,6 +82,10 @@ def _abiertas() -> list[dict]:
 
 
 _rehydrate_feed()
+try:
+    perception.rehidratar(AUDIT.recent(30))
+except Exception:  # sin auditoría legible: se arranca vacío
+    pass
 azure_runtime.start_background()
 
 
@@ -309,6 +315,44 @@ def item_ia(hallazgo_id: str) -> JSONResponse:
 def ia_estado() -> JSONResponse:
     """Uso de la capa de IA: llamadas del día, tokens, descartes y errores."""
     return JSONResponse(llm.estado())
+
+
+@app.get("/perception", response_class=HTMLResponse)
+def perception_page() -> HTMLResponse:
+    # Página con inicio de sesión: política de contenido estricta (scripts solo propios; Graph y Entra para conectar)
+    csp = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+           "font-src https://fonts.gstatic.com; connect-src 'self' https://graph.microsoft.com https://login.microsoftonline.com; "
+           "frame-src https://login.microsoftonline.com; img-src 'self' data:; base-uri 'none'; form-action 'self'")
+    return HTMLResponse(PERCEPTION_PAGE, headers={"Content-Security-Policy": csp, "Referrer-Policy": "no-referrer"})
+
+
+@app.get("/vendor/msal-browser.min.js")
+def msal_js() -> Response:
+    """MSAL.js 4.30.0 servido por la propia app (sin CDN en tiempo de ejecución)."""
+    return Response(MSAL_JS, media_type="application/javascript", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/api/perception/config")
+def perception_config() -> JSONResponse:
+    return JSONResponse(perception.config())
+
+
+@app.post("/api/perception/sesiones")
+async def perception_registrar(request: Request) -> JSONResponse:
+    """Registra en la auditoría el resultado de una sesión real de Perception lanzada por el analista."""
+    raw = await request.body()
+    if len(raw) > 200_000:
+        raise HTTPException(413, "Resultado demasiado grande")
+    try:
+        s = perception.registrar(json.loads(raw or b"{}"), AUDIT)
+    except (perception.PerceptionError, ValueError) as e:
+        raise HTTPException(400, str(e)) from e
+    return JSONResponse({"ok": True, "session_id": s["session_id"], "auditoria_hash": s["auditoria_hash"]}, status_code=201)
+
+
+@app.get("/api/perception/sesiones")
+def perception_listar() -> JSONResponse:
+    return JSONResponse({"sesiones": list(perception.SESIONES)})
 
 
 @app.get("/api/intel")

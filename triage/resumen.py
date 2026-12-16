@@ -106,6 +106,11 @@ def _plano(f: dict) -> list[dict]:
     return pasos
 
 
+def _perception_real() -> dict:
+    from .perception import resumen as perc
+    return perc()
+
+
 def build(results: dict, kb: dict, feed: list[dict], solo_webhook: bool, azure: dict | None, intel: dict | None) -> dict:
     refs = {x["alerta"]["ref"] for x in feed}
     fs = [f for f in results["hallazgos"] if not solo_webhook or _origin(f, refs) == "webhook"]
@@ -172,7 +177,8 @@ def build(results: dict, kb: dict, feed: list[dict], solo_webhook: bool, azure: 
                   "repos": sorted((az.get("senales") or {}).keys())},
         "perception": {"estado": "simulado" if kb["perception"].get("simulado", True) else "real",
                        "senales": len(kb["perception"].get("senales") or {}),
-                       "drift": sum(1 for f in fs if f.get("drift"))},
+                       "drift": sum(1 for f in fs if f.get("drift")),
+                       "real": _perception_real()},
     }
 
     antes = Counter(f["prioridad_antes"] for f in fs)

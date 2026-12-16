@@ -38,6 +38,7 @@ jobs:
       PREFIX: ghastri
       OPENAI_ACCOUNT: mdash-sandbox-resource   # Foundry del sandbox (claves deshabilitadas; solo Managed Identity)
       OPENAI_DEPLOYMENT: triage-gpt-5-4-mini
+      PERCEPTION_CLIENT_ID: 4b63cdce-cdc4-4143-81c9-7b437c4f72a6   # app SPA pública (sin secreto), solo usuarios asignados
       MY_IP: ${{ inputs.my_ip }}
     steps:
       - uses: actions/checkout@v4
@@ -77,9 +78,9 @@ jobs:
             OAI_ACC="$OPENAI_ACCOUNT"; OAI_DEP="$OPENAI_DEPLOYMENT"
           fi
           jq -n --arg loc "$LOCATION" --arg prefix "$PREFIX" --arg ip "$MY_IP" --argjson hooks "$HOOKS" \
-                --argjson worm "$WORM" --arg secret "$SECRET" --arg oacc "$OAI_ACC" --arg odep "$OAI_DEP" \
+                --argjson worm "$WORM" --arg secret "$SECRET" --arg oacc "$OAI_ACC" --arg odep "$OAI_DEP" --arg pcid "$PERCEPTION_CLIENT_ID" \
             '{location:$loc, prefix:$prefix, myIp:$ip, githubHookCidrs:$hooks, configureWorm:$worm, webhookSecret:$secret,
-              openaiAccountName:$oacc, openaiDeployment:$odep}' \
+              openaiAccountName:$oacc, openaiDeployment:$odep, perceptionClientId:$pcid}' \
             > "$RUNNER_TEMP/base.json"
 
       - name: 1/3 Infraestructura base
