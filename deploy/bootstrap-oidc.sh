@@ -9,7 +9,8 @@
 #   2. Le agrega una credencial federada que solo confía en el entorno "azure-demo" de este repo.
 #   3. Le da Contributor sobre el grupo y "Role Based Access Control Administrator" sobre el grupo, con condición ABAC:
 #      solo puede asignar/quitar AcrPull, Key Vault Secrets User, Storage Blob Data Contributor, Reader y
-#      Security Reader (lectura de exposición en Azure, solo en el grupo), y solo a la
+#      Security Reader (lectura de exposición en Azure, solo en el grupo) y Cognitive Services OpenAI User
+#      (solo inferencia en el Foundry del grupo), y solo a la
 #      identidad de la app. Nada a nivel de suscripción.
 #   4. (OPEN_NOW=1, por defecto) quita las restricciones de IP de la demo para probarla desde el móvil.
 #   5. Con gh: guarda AZURE_CLIENT_ID/TENANT_ID/SUBSCRIPTION_ID como variables (no secretos) y crea el entorno
@@ -54,7 +55,7 @@ sleep 20  # propagación del service principal recién creado
 az role assignment create --assignee-object-id "$DEPLOYER_PID" --assignee-principal-type ServicePrincipal \
   --role Contributor --scope "$SCOPE" -o none
 # AcrPull, Key Vault Secrets User, Storage Blob Data Contributor, Reader y Security Reader (lectura de runtime en Azure)
-ROLES="7f951dda-4ed3-4680-a7ca-43fe172d538d, 4633458b-17de-408a-b874-0445c86b69e6, ba92f5b4-2d11-453d-a403-e96b0029c9fe, acdd72a7-3385-48ef-bd42-f606fba81ae7, 39bc4728-0917-49c7-9d2c-d95423bc2eb4"
+ROLES="7f951dda-4ed3-4680-a7ca-43fe172d538d, 4633458b-17de-408a-b874-0445c86b69e6, ba92f5b4-2d11-453d-a403-e96b0029c9fe, acdd72a7-3385-48ef-bd42-f606fba81ae7, 39bc4728-0917-49c7-9d2c-d95423bc2eb4, 5e0bd9bd-7b93-4f28-af87-19fc36ad61bd"
 CONDITION="((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$ROLES} AND @Request[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAnyValues:GuidEquals {$APP_PID})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$ROLES}))"
 az role assignment create --assignee-object-id "$DEPLOYER_PID" --assignee-principal-type ServicePrincipal \
   --role "Role Based Access Control Administrator" --scope "$SCOPE" \
